@@ -12,6 +12,8 @@ import aiohttp
 from PIL import Image
 from hikari_bot.core.constants import DATA_DIR
 from hikari_bot.services.card_image_cache import valid_card_image, read_card_image, write_card_image
+from hikari_bot.services.card_media import resolved_image_id
+from hikari_bot.services.card_image_sources import IMAGE_PRE_RELEASE
 
 CHINESE = 'https://cdn.233.momobako.com/ygopro/pics/'
 CHINESE_WEBP = 'https://cdn.233.momobako.com/ygoimg/ygopro/'
@@ -80,34 +82,25 @@ async def fetch_card_image(code, info, *, download=download_image, try_chinese=T
                 return await download(session, url)
             except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
                 return None
-        image = await attempt(f'{ENGLISH}{code}.jpg')
+        canonical = info.get('id')
+        temporary = int(info.get('temporary_id') or 0)
+        migrated = temporary and code in (temporary, canonical)
+        # 转正后外部源仍可能沿用另一编号，复用平台卡图的精确身份核对。
+        if migrated or code >= 100000000:
+            resolved = await resolved_image_id(session, info)
+            image = await attempt(f'{ENGLISH}{resolved}.jpg') if resolved else None
+        else:
+            image = await attempt(f'{ENGLISH}{code}.jpg')
+            if not image and canonical and canonical != code:
+                image = await attempt(f'{ENGLISH}{canonical}.jpg')
         if image:
             return image, 'en'
-        # 临时卡密和异画编号不能随意换成另一张卡；只使用已确认的身份。
-        canonical = info.get('id')
-        if canonical and canonical != code:
-            image = await attempt(f'{ENGLISH}{canonical}.jpg')
+        # 已登记的旧编号可用于过渡图；明确异画不能退回原卡的先行图。
+        candidates = (temporary, code) if migrated else ((code,) if code >= 100000000 else ())
+        for candidate in dict.fromkeys(candidates):
+            image = await attempt(f'{IMAGE_PRE_RELEASE}{candidate}.jpg')
             if image:
-                return image, 'en'
-        name = info.get('en_name') or info.get('wiki_en')
-        if code >= 100000000 and name:
-            try:
-                async with session.get('https://db.ygoprodeck.com/api/v7/cardinfo.php',
-                                       params={'name': name}, timeout=_timeout) as response:
-                    if response.status == 200 and (response.content_length or 0) <= 131072:
-                        raw = await response.content.read(131073)
-                        if len(raw) > 131072:
-                            raise ValueError('响应过大')
-                        import json
-                        cards = json.loads(raw).get('data', [])
-                        if len(cards) == 1 and cards[0].get('name') == name:
-                            resolved = cards[0].get('id')
-                            if type(resolved) is int and 0 < resolved < 100000000:
-                                image = await attempt(f'{ENGLISH}{resolved}.jpg')
-                                if image:
-                                    return image, 'en'
-            except (aiohttp.ClientError, TimeoutError, OSError, ValueError, TypeError, AttributeError):
-                pass
+                return image, 'pre'
     return None, None
 
 
@@ -143,8 +136,8 @@ def resize_thumbnail(data):
 
 
 def load_disk_image(code, size='full', *, chinese_only=False):
-    for language in ('zh',) if chinese_only else ('zh', 'en'):
-        sub = Path() if language == 'zh' else Path('fallback')
+    for language in ('zh',) if chinese_only else ('zh', 'en', 'pre'):
+        sub = Path() if language == 'zh' else Path('pre-release' if language == 'pre' else 'fallback')
         if size == 'thumb':
             candidates = [IMAGE_DIR / 'web-thumbs' / sub / f'{code}.jpg',
                           IMAGE_DIR / sub / f'{code}.jpg',
@@ -188,7 +181,7 @@ def record_failure(code, info):
     attempts = min(3, previous.get('attempts', 0) + 1)
     delay = RETRY_DELAYS[attempts - 1] if attempts <= len(RETRY_DELAYS) else RETRY_INTERVAL
     state = {'attempts': attempts, 'next_check': time.time() + delay,
-             'info': {key: info[key] for key in ('id', 'en_name', 'wiki_en') if info.get(key)}}
+             'info': {key: info[key] for key in ('id', 'temporary_id', 'en_name', 'wiki_en') if info.get(key)}}
     write_state(code, state)
     return state
 
@@ -197,7 +190,7 @@ def persist_image(code, result, info):
     data, language = result
     if not data:
         return
-    sub = Path() if language == 'zh' else Path('fallback')
+    sub = Path() if language == 'zh' else Path('pre-release' if language == 'pre' else 'fallback')
     write_card_image(IMAGE_DIR / 'full' / sub / f'{code}.jpg', data)
     write_card_image(IMAGE_DIR / 'web-thumbs' / sub / f'{code}.jpg', resize_thumbnail(data))
     if language == 'zh':
@@ -287,7 +280,7 @@ async def stop_image_recovery():
 async def full_card_image(code, info, refresh='', size='full'):
     existing = await asyncio.to_thread(load_disk_image, code, size)
     if existing[0]:
-        if existing[1] == 'en':
+        if existing[1] in ('en', 'pre'):
             await ensure_recovery(code, info)
         return existing
     async def load():
@@ -311,7 +304,7 @@ async def full_card_image(code, info, refresh='', size='full'):
                 _cache.popitem(last=False)
         return result
     result = await single_flight(_image_tasks, code, load)
-    if result[1] == 'en':
+    if result[1] in ('en', 'pre'):
         await ensure_recovery(code, info)
     if size == 'thumb' and result[0]:
         return await asyncio.to_thread(load_disk_image, code, size)

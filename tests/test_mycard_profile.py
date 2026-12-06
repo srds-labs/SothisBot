@@ -224,6 +224,46 @@ def test_confirmed_canonical_chinese_precedes_english():
                      'https://cdn.233.momobako.com/ygoimg/ygopro/24.webp', CHINESE + '24.jpg']
 
 
+@pytest.mark.parametrize('code,temporary', [(90726122, 100274004), (54331123, 100274003)])
+def test_migrated_card_uses_registered_pre_release_when_official_images_missing(monkeypatch, code, temporary):
+    from hikari_bot.services.mycard_archive import full_image
+    calls = []
+    async def unresolved(*args): return None
+    monkeypatch.setattr(full_image, 'resolved_image_id', unresolved, raising=False)
+    expected = f'https://cdncf.moecube.com/ygopro-super-pre/data/pics/{temporary}.jpg'
+    async def download(session, url):
+        calls.append(url)
+        return b'confirmed-pre-release' if url == expected else None
+    info = {'id': code, 'temporary_id': str(temporary), 'wiki_en': 'Known Card'}
+    assert asyncio.run(fetch_card_image(code, info, download=download)) == (b'confirmed-pre-release', 'pre')
+    assert not any('images.ygoprodeck.com' in url for url in calls)
+
+
+def test_pre_release_cache_still_checks_for_official_image_after_restart(images, assets, monkeypatch):
+    monkeypatch.setattr(images, 'schedule_recovery', lambda *args: None)
+    info = {'id': 90726122, 'temporary_id': '100274004'}
+    images.persist_image(90726122, (assets['en'], 'pre'), info)
+    images._disk_cache.clear()
+    assert images.load_disk_image(90726122) == (assets['en'], 'pre')
+    assert images.read_state(90726122)['info']['temporary_id'] == '100274004'
+    assert images.next_chinese_check(90726122) is not None
+    async def official(*args): return assets['zh']
+    monkeypatch.setattr(images, 'fetch_chinese_image', official)
+    monkeypatch.setattr(images.time, 'time', lambda: 9999999999)
+    asyncio.run(images.check_chinese_image(90726122, info))
+    assert images.load_disk_image(90726122) == (assets['zh'], 'zh')
+
+
+def test_explicit_alternate_art_does_not_use_original_pre_release():
+    calls = []
+    async def missing(session, url):
+        calls.append(url)
+        return None
+    info = {'id': 90726122, 'temporary_id': '100274004'}
+    assert asyncio.run(fetch_card_image(90726123, info, download=missing)) == (None, None)
+    assert not any('ygopro-super-pre' in url for url in calls)
+
+
 def test_check_only_chinese_does_not_download_english_when_server_cache_is_empty(images, monkeypatch):
     calls = []
     async def chinese(code, info): calls.append(code); return None
