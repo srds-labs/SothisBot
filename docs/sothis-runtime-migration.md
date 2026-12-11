@@ -32,7 +32,7 @@ Python 3.10–3.13；后台依赖使用 `uv.lock`，官方独立环境使用 `qq
 
 后台默认读取 `.env.prod`，可以通过 `SOTHIS_ENV_FILE` 指定其他配置文件。模板见 [配置示例](../.env.example)。官方入口使用独立 profile 与 systemd credentials，不读取后台凭据。
 
-GitHub Actions 的 `main` 普通 push 会经 SSH 执行 `~/sothis-bot/update.sh`，更新后台代码与依赖并重启 `sothis-bot.service`。所需 Actions Secret 名称为 `SERVER_HOST`、`SERVER_USER`、`SERVER_SSH_KEY` 和可选的 `SERVER_PORT`。只在 GitHub 设置中安全填写，不能写入源码。单纯文档及尚未完成运行目录迁移的提交须使用 `[skip ci]`。
+GitHub Actions 的 `main` 普通 push 会经 SSH 执行 `~/sothis-bot/update.sh`，更新后台代码与依赖并重启 `sothis-bot.service`。所需 Actions Secret 名称为 `SERVER_HOST`、`SERVER_USER`、`SERVER_SSH_KEY` 和可选的 `SERVER_PORT`。只在 GitHub 设置中安全填写，不能写入源码。用户已确认这是个人项目：代码改动验证后直接提交、推送和部署，接受重启造成少录当前对局，无需另行确认。仅文档提交可使用 `[skip ci]`，不重启服务。
 
 `update.sh` 可通过 `SOTHIS_BOT_DIR` 指定后台目录。QQ 独立 release 不随后台普通推送自动更新；两个入口须分别验证。手动 `Sothis Bot compatibility checks` 工作流只做隔离验证。
 

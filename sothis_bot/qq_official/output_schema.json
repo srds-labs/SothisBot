@@ -1560,15 +1560,22 @@
     "common.help": {
       "feature": "common",
       "label": "帮助菜单",
-      "template": "sothis-qq 功能：效果 <卡名/卡号>、卡图 <卡号>、卡价 <卡名/卡号>、日版价格查询 <卡名>、卡密 <卡名/卡号>、卡组、样式预览、帮助、ping。长输出未完可发送“继续”。私有编辑器草稿预览：输出预览。",
-      "fields": {},
-      "samples": {},
+      "template": "{content}",
+      "fields": {
+        "content": "按入口分组的完整功能指南"
+      },
+      "samples": {
+        "content": "Sothis Bot · 功能指南\n【卡片百科】\n效果 青眼白龙\n【卡价行情】\n卡价 增殖的G"
+      },
       "mode": "text",
       "buttons": {},
       "rows": [],
       "blocks": [],
       "fragment": false,
-      "category": "main"
+      "category": "main",
+      "previous_default_templates": [
+        "sothis-qq 功能：效果 <卡名/卡号>、卡图 <卡号>、卡价 <卡名/卡号>、日版价格查询 <卡名>、卡密 <卡名/卡号>、卡组、样式预览、帮助、ping。长输出未完可发送“继续”。私有编辑器草稿预览：输出预览。"
+      ]
     },
     "common.commands_1": {
       "feature": "common",
