@@ -1,5 +1,7 @@
 # HikariBot → Sothis Bot 迁移与交接
 
+> 本文保留此前品牌迁移的历史记录。用户随后选择彻底迁移技术名称；当前模块、配置、数据目录及服务名以 [Sothis 运行配置与路径迁移](sothis-runtime-migration.md) 为准，下文的旧路径和兼容策略不再作为当前部署指引。
+
 ## 品牌与范围
 
 - 正式产品名称：**Sothis Bot**；简称：**Sothis**；原名称：HikariBot。
