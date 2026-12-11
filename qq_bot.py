@@ -26,7 +26,7 @@ def initialize(nonebot, config):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Hikari official QQ pilot")
+    parser = argparse.ArgumentParser(description="Sothis Bot official QQ pilot")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--connect", action="store_true", help="start an authorized live business connection")
     mode.add_argument("--pair", choices=("c2c", "group"), help="receive-only, one-shot OpenID discovery")

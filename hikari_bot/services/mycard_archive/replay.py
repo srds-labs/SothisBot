@@ -18,7 +18,7 @@ class Deck:
     def ydk(self):
         main, extra, side = sort_sections(self.main, self.extra, self.side)
         return '\n'.join([
-            '#created by hikari-bot; Side INCOMPLETE (observed substitutions only)',
+            '#created by Sothis Bot; Side INCOMPLETE (observed substitutions only)',
             '#main', *map(str, main), '#extra', *map(str, extra),
             '!side', *map(str, side),
             '# Side INCOMPLETE; unobserved side cards remain unknown', '',

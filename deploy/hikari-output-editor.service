@@ -1,5 +1,5 @@
 [Unit]
-Description=Hikari command wording editor
+Description=Sothis Bot command wording editor
 After=network.target
 
 [Service]

@@ -1,5 +1,19 @@
-# hikari-bot
-A yu-gi-oh bot for qq group 457767939
+# Sothis Bot
+
+Sothis Bot（简称 **Sothis**，原 HikariBot）是面向游戏王玩家的 QQ 机器人，
+由 **SRDS Labs（神人科技）**开发。组织全称为 **Supreme Realm of Divine Souls**。
+
+Sothis 得名于古埃及天狼星女神，象征星辰、光明、时间、秩序与信息传递，
+也延续了 Hikari 的光明意象。
+
+- GitHub：[srds-labs/SothisBot](https://github.com/srds-labs/SothisBot)
+- 开发组织：[SRDS Labs](https://github.com/srds-labs)
+- 使用群：457767939
+- [品牌及仓库迁移、兼容性与升级回滚说明](docs/sothis-migration.md)
+
+本次更名保留 `hikari_bot` Python 模块、`HIKARI_*` 配置变量、既有数据路径和服务名。
+现有安装无需移动数据库、归档或配置文件；不要按新仓库名称重建数据目录。
+历史贡献和版权归属保持不变，开发组织名称不表示重授第三方代码许可。
 
 官方 QQ 入口为 `qq_bot.py` / `run_srbs.py`，原 OneBot 入口 `bot.py` 保留。
 迁移范围、功能差异、独立环境和回退方法见[官方 QQ 迁移清单](docs/qq-official-migration.md)。
@@ -249,6 +263,10 @@ JM_PDF_PASSWORD=replace-me
 不会让整个 Bot 在启动阶段失败。
 
 ## GitHub Actions 自动部署
+
+品牌迁移提交使用 `[skip ci]`，不触发下述生产部署。
+迁移后的离线回归可在 Actions 中手动运行 `Sothis Bot compatibility checks`，
+该流程不读取生产凭据、不连接服务器。更名本身不改变后续普通 `main` 推送的自动部署行为。
 
 `main` 分支 push 后，GitHub Actions 会通过 SSH 执行服务器上的
 `$HOME/hikari-bot/update.sh`。请在仓库 Settings → Secrets and variables → Actions

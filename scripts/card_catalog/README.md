@@ -1,6 +1,8 @@
 # 独立卡片主库
 
-本工具维护 HikariBot 和后续网站共用的 SQLite 卡片主库。Bot 的卡名、效果、卡密、随机卡片、共界计算、卡组清单与价格查询名称解析均读取此库。Cardrush 价格库保持独立，卡图文件仍来自原图片源。导入工具只使用 Python 标准库，不导入 NoneBot。
+本工具维护 Sothis Bot 和后续网站共用的 SQLite 卡片主库。Bot 的卡名、效果、卡密、随机卡片、共界计算、卡组清单与价格查询名称解析均读取此库。Cardrush 价格库保持独立，卡图文件仍来自原图片源。导入工具只使用 Python 标准库，不导入 NoneBot。
+
+品牌更名不移动主库；下文的 `hikari-card-catalog` 数据目录、`hikari-bot` 部署目录及服务名继续使用，详见[兼容性说明](../../docs/sothis-migration.md)。
 
 ## 数据范围
 

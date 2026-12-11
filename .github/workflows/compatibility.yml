@@ -1,0 +1,39 @@
+name: Sothis Bot compatibility checks
+
+# 手动验证迁移，不通过 push 触发，也不连接生产服务器。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HIKARI_ENV_FILE: ${{ runner.temp }}/sothis-test.env
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Prepare isolated configuration
+        run: touch "$HIKARI_ENV_FILE"
+      - name: Verify locked dependencies and persistence
+        run: |
+          uv lock --check
+          uv run --frozen --python 3.12 --with-requirements qq-official.requirements.txt python -m pytest -q \
+            tests/test_deployment_config.py tests/test_bridge_deployment.py tests/test_safe_update.py tests/persistence
+      # 历史测试修改进程全局状态，按文件分进程运行以免污染其他测试。
+      - name: Verify QQ and editor compatibility
+        run: |
+          for suite in tests/test_qq_official.py tests/test_qq_migration.py tests/test_output_editor.py tests/test_source_editor.py; do
+            uv run --frozen --python 3.12 --with-requirements qq-official.requirements.txt python -m pytest -q "$suite"
+          done
+      - name: Verify MyCard archive compatibility
+        run: |
+          uv run --frozen --python 3.12 --with-requirements qq-official.requirements.txt python -m pytest -q \
+            tests/test_mycard_archive.py tests/test_mycard_sorting.py
+      - name: Check entry point without connecting QQ
+        run: uv run --frozen --python 3.12 --with-requirements qq-official.requirements.txt python qq_bot.py

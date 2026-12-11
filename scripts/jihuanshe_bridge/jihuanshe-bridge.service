@@ -1,5 +1,5 @@
 [Unit]
-Description=HikariBot Jihuanshe phone bridge
+Description=Sothis Bot Jihuanshe phone bridge
 After=network-online.target tailscaled.service
 Wants=network-online.target
 

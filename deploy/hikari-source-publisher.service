@@ -1,5 +1,5 @@
 [Unit]
-Description=Hikari source release publisher
+Description=Sothis Bot source release publisher
 After=network.target
 
 [Service]
