@@ -105,7 +105,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
         if is_download_request(request):
             try:
                 from sothis_bot.services.voice_audio import AUDIO_TIMEOUT
-                timeout = AUDIO_TIMEOUT + 15 if command == 'bm' else 120
+                timeout = AUDIO_TIMEOUT if command == 'bm' else 120
                 result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=timeout)
                 await results.send_download(bot, event, result)
             except Exception:
