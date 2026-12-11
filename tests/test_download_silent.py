@@ -151,7 +151,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import nonebot
-from sothis_bot.services import link_worker,bilibili_search
+from sothis_bot.services import link_worker,bilibili_search,video_media
 original=nonebot.load_plugin
 parsed=AsyncMock()
 def load(name):
@@ -175,6 +175,7 @@ count=int(sys.argv[1])
 bilibili_search.search_title=AsyncMock(return_value=[{'bvid':f'BV{i:010d}'} for i in range(count)])
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp);media=root/'video.mp4';media.write_bytes(b'video')
+    video_media.prepare_video=AsyncMock(return_value=media)
     result=asyncio.run(link_worker.download(root,'完整标题',search_title=True))
     assert len(result)==int(count==1),result
     assert parsed.await_count==int(count==1)

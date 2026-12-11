@@ -50,17 +50,17 @@ class ResultDelivery:
         if key is None or not self.pager.capacity(event, key[1], lifetime=3600) or result is None:
             return
         from sothis_bot.services.platform import Media
-        from sothis_bot.services.link_parser import MAX_BYTES
+        from sothis_bot.services.video_media import MAX_VIDEO_BYTES, VIDEO_SEND_TIMEOUT
         from sothis_bot.services.voice_audio import MAX_VOICE_BYTES, VOICE_SEND_TIMEOUT
         for media in result.media:
             if not isinstance(media, Media) or media.kind not in {'video', 'audio'}:
                 continue
-            maximum = MAX_VOICE_BYTES if media.kind == 'audio' else MAX_BYTES
+            maximum = MAX_VOICE_BYTES if media.kind == 'audio' else MAX_VIDEO_BYTES
             if not isinstance(media.data, bytes) or not 0 < len(media.data) <= maximum:
                 return
             try:
                 segment = getattr(MessageSegment, 'file_' + media.kind)(media.data, file_name=media.name or None)
-                await asyncio.wait_for(bot.send(event, segment), timeout=VOICE_SEND_TIMEOUT if media.kind == 'audio' else 90)
+                await asyncio.wait_for(bot.send(event, segment), timeout=VOICE_SEND_TIMEOUT if media.kind == 'audio' else VIDEO_SEND_TIMEOUT)
             except Exception:
                 pass
             return

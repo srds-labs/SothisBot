@@ -6,27 +6,28 @@ import re
 from pathlib import Path
 import sys
 
-MAX_DOWNLOAD_MIB = 90
-MAX_DURATION_SECONDS = 480
-MAX_RESULT_BYTES = 100 * 1024 * 1024
-
 
 def save_media(directory, kind, path):
     path = Path(path).resolve()
     if not path.is_relative_to(directory) or not path.is_file():
         raise ValueError('工作目录之外的媒体')
-    if not 0 < path.stat().st_size <= MAX_RESULT_BYTES:
+    from sothis_bot.services.video_media import MAX_VIDEO_BYTES
+    from sothis_bot.services.voice_audio import MAX_VOICE_BYTES
+    maximum = MAX_VIDEO_BYTES if kind == 'video' else MAX_VOICE_BYTES
+    if not 0 < path.stat().st_size <= maximum:
         raise ValueError('媒体大小无效')
     return [{'kind': kind, 'path': str(path.relative_to(directory)), 'name': path.name}]
 
 
 async def download(directory, text, *, search_title=False):
     import nonebot
+    from sothis_bot.services.video_media import MAX_SOURCE_SECONDS, install_download_budget, prepare_video
+    from sothis_bot.services.voice_audio import MAX_SOURCE_BYTES
     nonebot.logger.remove()
     nonebot.init(_env_file=[directory / 'absent.env'], driver='~aiohttp', log_level='ERROR',
                  localstore_cache_dir=directory / 'cache', localstore_config_dir=directory / 'config',
                  localstore_data_dir=directory / 'data', parser_need_forward_contents=False,
-                 parser_max_size=MAX_DOWNLOAD_MIB, parser_duration_maximum=MAX_DURATION_SECONDS)
+                 parser_max_size=MAX_SOURCE_BYTES // (1024 * 1024), parser_duration_maximum=MAX_SOURCE_SECONDS)
     if nonebot.load_plugin('nonebot_plugin_parser') is None:
         return []
     from nonebot_plugin_parser.parsers import BaseParser, VideoContent, AudioContent, BilibiliParser
@@ -34,6 +35,7 @@ async def download(directory, text, *, search_title=False):
     from nonebot_plugin_parser.renders.base import ImageRenderer
     from sothis_bot.services.parser_compat import install_compat
     install_compat(StreamDownloader, ImageRenderer, VideoContent)
+    install_download_budget(StreamDownloader)
     if search_title:
         from sothis_bot.services.bilibili_search import search_title as find_title
         candidates = await asyncio.wait_for(find_title(text), timeout=30)
@@ -67,6 +69,8 @@ async def download(directory, text, *, search_title=False):
                             if isinstance(content, AudioContent):
                                 from sothis_bot.services.voice_audio import prepare_voice
                                 path = await prepare_voice(path, directory / 'voice.mp3')
+                            else:
+                                path = await prepare_video(path, directory / 'video.mp4')
                             return save_media(directory, 'video' if isinstance(content, VideoContent) else 'audio', path)
                 return []
     return []

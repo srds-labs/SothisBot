@@ -116,8 +116,8 @@ def test_expired_download_is_not_sent_and_normal_reply_window_stays_unchanged():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize('text,expected_timeout', [('bm BV1Cu4x6jEdA', 300), ('BV1Cu4x6jEdA', 105)])
-def test_worker_timeout_extends_only_audio(text, expected_timeout, monkeypatch):
+@pytest.mark.parametrize('text,expected_timeout', [('bm BV1Cu4x6jEdA', 300), ('BV1Cu4x6jEdA', 300)])
+def test_worker_timeout_is_five_minutes_for_audio_and_video(text, expected_timeout, monkeypatch):
     from sothis_bot.services.link_parser import LinkParser
     calls = []
     async def spawn(*args, **kwargs):

@@ -8,11 +8,12 @@
 - 每次最多回复一个成功下载的视频或音频。零条/多条、无标题、无音轨、参数错误、未启用、忙碌、超时、解析/下载/上传失败均静默；不发送文本、封面、候选按钮或续页提示。`ym` 未接入，也静默。
 - `bm BV号 [分集]`（也接受 `bmBV号`）下载原音轨并真实转码为 MP3，只发送一条语音；不改成文件或视频、不截断、不变速、不拆条。其他解析结果中的音频也统一转码。
 - 音频输出最多 19,000,000 字节（低于 QQ 20 MB 软限制），以 18,000,000 字节作为编码目标。按完整时长选择 128/96/64/48/32/24/16 kbps 中能容纳的最高档；低于 64 kbps 使用单声道，极长音频音质明显下降。30/60/120 分钟分别约 14.4 MB；这是本地编码容量，不是 QQ 已验收的时长。
-- `bm` 原音轨上限 512 MiB，逐块核验实际下载量；不经过视频的 480 秒检查。下载及处理总超时 300 秒（5 分钟），语音发送超时 300 秒。超过最低码率容量、格式异常、QQ 拒绝时长/上传/发送均静默，不进行消息重试或文件回退。
+- `bm` 原音轨上限 512 MiB，逐块核验实际下载量；不经过视频时长检查。下载及处理总超时 300 秒（5 分钟），语音发送超时 300 秒。超过最低码率容量、格式异常、QQ 拒绝时长/上传/发送均静默，不进行消息重试或文件回退。
 - 大于 4,000,000 字节的音视频提前分片上传，保留原来的语音/视频媒体类型。下载回复按官方单聊/群聊 60 分钟窗口核验，其余业务的原有回复策略不变。
-- 视频限制保持：单路下载 90 MiB、最终文件 100 MiB、B 站视频最长 480 秒；可获取的最高普通 1080P，实际受匿名权限影响。标题搜索超时 30 秒，视频下载总超时 105 秒、发送 90 秒。
-- 音频参数集中在 `sothis_bot/services/voice_audio.py`，视频参数在 `link_worker.py`、`link_parser.py`。使用服务器已有 FFmpeg，不新增生产依赖；隔离进程不继承生产 `.env`。
-- 平台依据：[QQ 富媒体类型、20 MB 语音软限制及降级规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/rich-media.html)、[分片/直传接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_files.post.html)、[被动回复窗口](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。仅本地转码成功不能代表 QQ 已接受长语音，客户端播放时长仍需实际验收。
+- 视频输出最多 29,000,000 字节（低于 QQ 30 MB 视频软限制），以 28,000,000 字节作为编码目标，统一为 H.264/AAC MP4 并前置播放索引。兼容的小视频只重新封装、保留原画质；其他视频按完整时长降低码率、分辨率及帧率，保持比例和音轨，不截断、不变速、不拆段、不转文件。
+- 视频取消固定 8 分钟限制；源文件上限 512 MiB，普通流下载累计核验各路实际下载量（含重试）。最低画面码率 48 kbps，不足以容纳完整视频时静默；B 站预先按最低码率容量推导时长上界，约 77 分钟，带音轨转码可容纳时长更短。源画质最高普通 1080P，受匿名权限影响。标题搜索最多 30 秒，搜索、下载及处理合计最多 300 秒（5 分钟），视频发送另限 300 秒。
+- 音频参数集中在 `sothis_bot/services/voice_audio.py`，视频参数在 `sothis_bot/services/video_media.py`；共享原文件上限在 `voice_audio.py`。使用服务器已有 FFmpeg，不新增生产依赖；隔离进程不继承生产 `.env`。
+- 平台依据：[QQ 富媒体类型、20 MB 语音 / 30 MB 视频软限制及降级规则](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/rich-media.html)、[分片/直传接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_files.post.html)、[被动回复窗口](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)。仅本地转码成功不能代表 QQ 已接受长语音或长视频，客户端播放时长仍需实际验收。
 
 
 The runtime uses `nonebot-plugin-parser==2.6.6` (the version in `uv.lock`).

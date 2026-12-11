@@ -10,7 +10,6 @@ from tempfile import TemporaryDirectory
 from .platform import Media, Result
 from .link_targets import link_target
 
-MAX_BYTES = 100 * 1024 * 1024
 WORKER = Path(__file__).with_name('link_worker.py')
 
 
@@ -31,7 +30,10 @@ def load_result(directory):
     path = (directory / row['path']).resolve()
     if not path.is_relative_to(directory) or not path.is_file():
         raise ValueError('解析媒体路径无效')
-    if not 0 < path.stat().st_size <= MAX_BYTES:
+    from .video_media import MAX_VIDEO_BYTES
+    from .voice_audio import MAX_VOICE_BYTES
+    maximum = MAX_VIDEO_BYTES if row['kind'] == 'video' else MAX_VOICE_BYTES
+    if not 0 < path.stat().st_size <= maximum:
         raise ValueError('解析媒体大小无效')
     return Result(media=(Media(row['kind'], path.read_bytes(), Path(row.get('name') or path.name).name),))
 
@@ -68,8 +70,9 @@ class LinkParser:
                     stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name != 'nt')
                 try:
                     from .voice_audio import AUDIO_TIMEOUT
+                    from .video_media import VIDEO_TIMEOUT
                     audio = text.strip().removeprefix('/').split(maxsplit=1)[:1] == ['bm']
-                    timeout = self.timeout if self.timeout is not None else AUDIO_TIMEOUT if audio else 105
+                    timeout = self.timeout if self.timeout is not None else AUDIO_TIMEOUT if audio else VIDEO_TIMEOUT
                     await asyncio.wait_for(process.wait(), timeout)
                     if process.returncode != 0:
                         return Result()
