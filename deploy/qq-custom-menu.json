@@ -1,0 +1,59 @@
+{
+  "menu": {
+    "items": [
+      {
+        "name": "查卡",
+        "type": "menu",
+        "sub_menu_items": [
+          {"name": "卡片效果", "type": "send_message", "send_message": "效果 "},
+          {"name": "卡图异画", "type": "send_message", "send_message": "卡图 "},
+          {"name": "查询卡密", "type": "send_message", "send_message": "卡密 "},
+          {"name": "每日一卡", "type": "send_message", "send_message": "每日一卡"},
+          {"name": "裁定查询", "type": "send_message", "send_message": "裁定查询 "}
+        ]
+      },
+      {
+        "name": "查价",
+        "type": "menu",
+        "sub_menu_items": [
+          {"name": "卡价查询", "type": "send_message", "send_message": "卡价 "},
+          {"name": "日版价格", "type": "send_message", "send_message": "日版价格查询 "},
+          {"name": "价格曲线", "type": "send_message", "send_message": "卡价曲线 "},
+          {"name": "卡价日报", "type": "send_message", "send_message": "卡价日报"}
+        ]
+      },
+      {
+        "name": "战绩",
+        "type": "menu",
+        "sub_menu_items": [
+          {"name": "绑定账号", "type": "send_message", "send_message": "绑定 "},
+          {"name": "积分排名", "type": "send_message", "send_message": "查分"},
+          {"name": "首胜查询", "type": "send_message", "send_message": "首胜查询"},
+          {"name": "历史战绩", "type": "send_message", "send_message": "历史"},
+          {"name": "胜率查询", "type": "send_message", "send_message": "胜率查询"}
+        ]
+      },
+      {
+        "name": "卡组",
+        "type": "menu",
+        "sub_menu_items": [
+          {"name": "卡组图片", "type": "send_message", "send_message": "卡组图片 "},
+          {"name": "卡组PDF", "type": "send_message", "send_message": "卡组PDF "},
+          {"name": "卡表生成器", "type": "link", "link": "https://ygo.xyk.one/deck"},
+          {"name": "前排卡组", "type": "send_message", "send_message": "前排卡组信息"}
+        ]
+      },
+      {
+        "name": "更多",
+        "type": "menu",
+        "sub_menu_items": [
+          {"name": "功能帮助", "type": "send_message", "send_message": "帮助"},
+          {"name": "文字帮助", "type": "send_message", "send_message": "文字帮助"},
+          {"name": "查询别名", "type": "send_message", "send_message": "查询别名 "},
+          {"name": "对局订阅", "type": "send_message", "send_message": "订阅 "},
+          {"name": "翻译", "type": "send_message", "send_message": "翻译 "}
+        ]
+      }
+    ]
+  }
+}

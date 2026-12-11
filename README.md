@@ -108,11 +108,26 @@ Sothis 可以绑定 MyCard 用户名，查询积分、竞技场排名、首胜�
 
 ## 帮助与功能菜单
 
+官方 QQ 私聊底部菜单按 **查卡、查价、战绩、卡组、更多** 分类。展开后点击功能，会把对应命令填入输入框；需要卡名、用户名或链接的命令，补充参数后再发送。“卡表生成器”直接打开网页。“更多 → 功能帮助”查看完整用法，“文字帮助”获取可复制的指令。菜单复用下列帮助中的现有命令，不改变业务权限。
+
+底部菜单由 QQ 平台保存，仅支持私聊；群聊仍使用下面的帮助命令。实际入口位置与展示以 QQ 客户端为准。[QQ 官方文档](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_menu.put.html)
+
 官方 QQ 帮助指令完整清单：`帮助`、`菜单`、`功能`、`功能列表`、`功能菜单`、`使用帮助`、`使用说明`、`指令`、`指令列表`、`命令`、`命令列表`、`help`、`menu`、`commands`、`文字帮助`；另支持 `--help` 和 `-h`。
 
 清单内的指令可加一个 `/`、`!` 或 `#` 前缀，如 `/帮助`、`!help`、`#菜单`。英文不区分大小写，兼容全角字符，忽略首尾及前缀后的空白；群聊也可 @机器人 后发送。整条文字必须是帮助指令，普通聊天中的帮助字样以及 `?`、`？`、`/?` 等问号写法均不触发。
 
 发送 `文字帮助` 可获取可复制的完整指令。图片生成或发送失败时会尝试回复文字，不改变原有访问权限或功能开关。后续开发默认面向官方 QQ，功能增删同步更新本说明和帮助。
+
+底部菜单配置见 [`deploy/qq-custom-menu.json`](deploy/qq-custom-menu.json)，维护工具为 [`deploy/qq_custom_menu.py`](deploy/qq_custom_menu.py)，仅使用 Python 标准库。它不会随机器人启动自动覆盖平台设置，也不需要重启或切换官方 QQ release。在服务器上使用既有 `~/.config/sothis-qq/app-id`、`app-secret` 文件鉴权，凭据与访问令牌不输出、不落入备份：
+
+```sh
+python3 deploy/qq_custom_menu.py show
+python3 deploy/qq_custom_menu.py apply deploy/qq-custom-menu.json --backup /absolute/path/menu-before.json
+# 恢复时同样先备份当前菜单；备份路径必须不存在，父目录需已创建。
+python3 deploy/qq_custom_menu.py apply /absolute/path/menu-before.json --backup /absolute/path/menu-before-restore.json
+```
+
+每次修改先备份，再检查并发变化并回读核对；接口失败或回读不一致时不盲目重试，以免覆盖后续编辑。平台回读成功不代表已完成 QQ 客户端显示与点击验收。
 
 ## 系统怎样协作
 
