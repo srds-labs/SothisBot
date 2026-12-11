@@ -12,14 +12,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      HIKARI_ENV_FILE: ${{ runner.temp }}/sothis-test.env
       PYTHONUTF8: "1"
       MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Prepare isolated configuration
-        run: touch "$HIKARI_ENV_FILE"
+        run: |
+          touch "$RUNNER_TEMP/sothis-test.env"
+          echo "HIKARI_ENV_FILE=$RUNNER_TEMP/sothis-test.env" >> "$GITHUB_ENV"
       - name: Verify locked dependencies and persistence
         run: |
           uv lock --check
