@@ -125,7 +125,16 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
 - 按文件隔离的本地兼容性回归合计 **156 passed、10 skipped**：部署/持久化 15 passed + 4 skipped，
   官方 QQ 30 passed，QQ 迁移 33 passed，文案后台 36 passed，源码编辑器 2 passed + 6 skipped，MyCard 40 passed。
   `qq_bot.py` 离线入口和 `--help` 正常，不连接 QQ。本机现有 adapter 为 1.7.1，Linux CI 将按项目要求安装 1.7.4。
-  GitHub Linux CI 的最终结果见后续补充；不能将上面的全量结果描述为全部通过。
+  不能将上面的全量结果描述为全部通过。
+- [GitHub Linux 兼容性 CI](https://github.com/srds-labs/SothisBot/actions/runs/48736938989) 在提交 `45567ef` 上成功：
+  **167 passed、0 skipped**（部署/持久化 20，官方 QQ 30，QQ 迁移 33，文案后台 36，源码发布/回滚 8，MyCard 40）。
+  QQ adapter 实际安装 1.7.4，离线入口成功；依赖锁校验成功。该项目 `tool.uv.package = false`，没有 wheel/镜像发布构建，
+  本次验证为锁定依赖安装、导入/离线启动与回归测试，未发布任何构建产物。
+- 推送后再次只读检查：后端仍为 `a1165d8`，官方 current 与全部六项服务的启动时间均和迁移前一致；
+  GitHub 只新增上述手动验证运行，没有触发生产部署。迁移主提交为 `af85756`，CI 修正提交为 `45567ef`，均带 `[skip ci]`。
+  最后的交接补充只修改本文，不改变已通过 CI 的运行代码和工作流。
+
+本地 `git diff --check` 通过，受跟踪工作区干净，原有未跟踪文件清单与迁移前完全一致。
 
 生产部署、真实 QQ 客户端显示、平台资料更名与正式 Release 均未执行。
 仓库转移已直接完成，不需要用户手工创建目标仓库或重新上传代码。
