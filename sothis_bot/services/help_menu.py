@@ -7,7 +7,7 @@ import unicodedata
 
 HELP_ALIASES = frozenset({
     "帮助", "菜单", "功能", "功能列表", "功能菜单", "使用帮助", "使用说明",
-    "指令", "指令列表", "命令", "命令列表", "help", "menu", "commands", "?", "文字帮助",
+    "指令", "指令列表", "命令", "命令列表", "help", "menu", "commands", "文字帮助",
 })
 
 

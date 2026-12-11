@@ -16,7 +16,7 @@ from sothis_bot.services.help_menu import (
 
 
 @pytest.mark.parametrize("text", sorted(HELP_ALIASES) + [
-    " /帮助 ", "HELP", "HeLp", "/help", "！ＭＥＮＵ", "#菜单", "--help", "-h", "？", "/?", "/文字帮助",
+    " /帮助 ", "HELP", "HeLp", "/help", "！ＭＥＮＵ", "#菜单", "--help", "-h", "/文字帮助",
 ])
 def test_common_help_commands_are_recognized(text, tmp_path, monkeypatch):
     from sothis_bot.qq_official import output_templates
@@ -37,6 +37,16 @@ def test_common_help_commands_are_recognized(text, tmp_path, monkeypatch):
 ])
 def test_help_does_not_match_normal_chat_or_arguments(text):
     assert not is_help_request(text)
+
+
+@pytest.mark.parametrize("text", ["?", "？", "/?", "/？", "!?", "!？", "#?", "#？", " ？ ", "／？"])
+def test_question_marks_never_request_help(text):
+    from sothis_bot.qq_official.commands import is_group_request, reply_for
+
+    assert not is_help_request(text)
+    assert not is_group_request(text)
+    assert not is_group_request(text, price_active=True)
+    assert asyncio.run(reply_for(text)) is None
 
 
 def test_help_image_and_commands_fit():
@@ -121,7 +131,7 @@ async def run():
     queries.handle = AsyncMock(return_value=None)
     handler = register(config, queries=queries, price_backend=prices).handlers[0].call
     for kind in ('group', 'group_at', 'c2c'):
-        for index, text in enumerate(('菜单', '/HELP', 'ＭＥＮＵ', '/?', '文字帮助')):
+        for index, text in enumerate(('菜单', '/HELP', 'ＭＥＮＵ', '/menu', '文字帮助')):
             client = transport()
             event = shared_event(kind, id=f'{kind}-{index}', content=text, ark_data=None, message_type=0)
             await handler(client, event)
