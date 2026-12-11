@@ -23,7 +23,9 @@
 - 先只读检查 `git status`、相关代码和部署影响；保留无关修改及未跟踪文件，只提交本次任务文件。
 - 使用 `uv.lock` 固定依赖；官方 QQ 独立依赖见 `qq-official.requirements.txt` / `qq-official.lock`。新增生产依赖先确认。
 - 测试必须使用临时配置和合成凭据，禁止读取或输出真实 `.env`、Token、Cookie、密码和私钥。
-- 按风险运行相关 pytest、`git diff --check`、`git status`；明确报告跳过、失败和未运行项目，不能用本地模拟替代真实 QQ 验收。
+- 测试按 [docs/testing.md](docs/testing.md) 选择范围；使用 `uv run --frozen --python 3.12 --with nonebot-adapter-onebot==2.4.6 --with-requirements qq-official.requirements.txt python scripts/run_tests.py` 加测试文件、节点或 `--group`。保留文件级进程隔离，不直接合并整个 `tests/`。
+- `tests/suites.json` 维护生产验证范围；未投产功能可审查但不安排测试（当前排除本地 AI 聊天），新增文件须明确归属。模块修改补充文档列出的依赖组；核心状态/权限、公共接口、跨模块修改、依赖升级及生产阶段验收运行 `--group production`，普通局部迭代不默认全量。
+- 同一代码与环境下已通过且未受后续修改影响的结果可复用；共享夹具或初始化变化须重跑消费者。保留失败详情与日志路径，不能用本地模拟替代真实 QQ 验收；Linux 部署/符号链接测试不能以 Windows 跳过结果代替。
 - 手动 Actions 工作流 `Sothis Bot compatibility checks` 仅做隔离验证，不允许加入 SSH、发布或生产密钥。
 - 新增、删除或调整功能时，同步核对并更新 README 与官方 QQ 帮助，确保公开说明、命令示例和实际功能一致。
 - 帮助页以功能和用法为主，不加入未接入比赛、长回复续页、管理员功能或服务配置等尾部说明；用户于 2026-12-11 要求底部只保留参数说明和命令示例。

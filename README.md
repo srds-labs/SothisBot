@@ -179,6 +179,7 @@ flowchart TD
 - [Bilibili 解析兼容说明](docs/bilibili-parser-compat.md)：链接与视频解析处理。
 - [官方 QQ 迁移清单](docs/qq-official-migration.md)：入口隔离、功能差异、部署与客户端验收记录。
 - [运行配置与路径迁移](docs/sothis-runtime-migration.md)：当前技术名称、部署配置与升级回退。
+- [测试与验证](docs/testing.md)：生产范围、分级选测命令、进程隔离与失败记录。
 - [配置模板](.env.example)：OneBot 与后台的可选配置项。
 
 本文按仓库实现介绍项目能力；具体功能是否开启取决于部署配置。历史部署和 QQ 客户端验收记录在对应文档中保留，代码已接入不代表所有场景均已完成客户端验证。
