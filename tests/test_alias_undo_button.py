@@ -12,7 +12,6 @@ from sothis_bot.services.card_aliases import add_alias_reply, AliasAdded
 from sothis_bot.qq_official.alias_undo import send_added, undo_handler
 from sothis_bot.qq_official.callbacks import CallbackController
 from sothis_bot.qq_official.media import NamedFileBot
-from test_catalog_service import catalog
 from test_history_markdown import transport
 from test_qq_alias_choices import CONFIG, source, click, messages
 

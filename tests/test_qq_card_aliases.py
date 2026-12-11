@@ -7,7 +7,7 @@ import pytest
 from sothis_bot.qq_official.business import Queries
 from sothis_bot.qq_official.card_actions import CardActions
 from sothis_bot.qq_official.commands import reply_for, is_group_request
-from test_catalog_service import catalog, record
+from support.catalog import record
 from scripts.card_catalog import catalog as importer
 from test_qq_card_actions import CONFIG
 from test_qq_preview import bot, event

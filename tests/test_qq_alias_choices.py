@@ -12,7 +12,6 @@ from sothis_bot.qq_official.alias_choices import AliasChoices, PROMPT
 from sothis_bot.qq_official.callbacks import CallbackController
 from sothis_bot.qq_official.config import PilotConfig
 from sothis_bot.qq_official.media import NamedFileBot
-from test_catalog_service import catalog
 from test_history_markdown import transport
 from test_qq_preview import event
 

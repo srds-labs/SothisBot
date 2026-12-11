@@ -2,7 +2,8 @@
 import subprocess
 import sys
 
-from test_catalog_service import catalog
+from support.sqlite import unchanged_database
+
 
 
 def test_official_quote_to_cardrush_choices_independent_of_jhs_versions(catalog):
@@ -128,7 +129,7 @@ asyncio.run(run())
     assert result.returncode==0,result.stderr[-5000:]+result.stdout[-3000:]
 
 
-def test_exact_history_mapping_is_read_only_and_rejects_other_versions(tmp_path):
+def test_exact_history_mapping_is_read_only_and_rejects_other_versions(tmp_path, monkeypatch):
     import asyncio
     import sqlite3
     from sothis_bot.features.card_prices.models import CardVersion
@@ -143,12 +144,11 @@ def test_exact_history_mapping_is_read_only_and_rejects_other_versions(tmp_path)
             (3,11,'card','シークレット','TEST-JP001',300,'2026-11-18'),
             (4,12,'different card','ウルトラ','TEST-JP001',400,'2026-11-18'),
             (5,13,'card','ウルトラ','TEST-JP001X',500,'2026-11-18')])
-    before=path.read_bytes()
-    reports=PriceReports(ReadOnlyPrices(path),None)
-    found=asyncio.run(reports.exact_version('card',CardVersion(1,'TEST-JP001','UR')))
-    assert [r.product_id for r in found]==[10]
-    assert asyncio.run(reports.exact_version('card',CardVersion(2,'TEST-JP002','UR')))==[]
-    assert path.read_bytes()==before
+    with unchanged_database(path, monkeypatch):
+        reports=PriceReports(ReadOnlyPrices(path),None)
+        found=asyncio.run(reports.exact_version('card',CardVersion(1,'TEST-JP001','UR')))
+        assert [r.product_id for r in found]==[10]
+        assert asyncio.run(reports.exact_version('card',CardVersion(2,'TEST-JP002','UR')))==[]
 
 
 def test_unknown_expired_or_foreign_curve_target_never_queries_history():
@@ -177,7 +177,7 @@ def test_unknown_expired_or_foreign_curve_target_never_queries_history():
     asyncio.run(run())
 
 
-def test_cardrush_selection_filters_own_rarity_and_keeps_single_product_choice(tmp_path):
+def test_cardrush_selection_filters_own_rarity_and_keeps_single_product_choice(tmp_path, monkeypatch):
     import asyncio
     import sqlite3
     from types import SimpleNamespace
@@ -192,7 +192,6 @@ def test_cardrush_selection_filters_own_rarity_and_keeps_single_product_choice(t
             (1,20,'card(原画)','プリズマティックシークレット','NATIVE-JP001',100,'2026-11-18'),
             (2,21,'card(异画)','プリズマティックシークレット','NATIVE-JP001',200,'2026-11-18'),
             (3,22,'card','OFプリズマティックシークレット','NATIVE-JP001',300,'2026-11-18')])
-    before=path.read_bytes()
     async def run():
         reports=PriceReports(ReadOnlyPrices(path),None)
         request=SimpleNamespace(session=('test',))
@@ -208,11 +207,11 @@ def test_cardrush_selection_filters_own_rarity_and_keeps_single_product_choice(t
                 plain=await reports.select(request,'card','PSER',force_choice=True,exact_rarity=True)
                 assert plain.text.mode=='text' and '回复编号' in plain.text
                 assert 'card(原画)' in plain.text and 'card(异画)' in plain.text
-    asyncio.run(run())
-    assert path.read_bytes()==before
+    with unchanged_database(path, monkeypatch):
+        asyncio.run(run())
 
 
-def test_history_button_finds_punctuation_free_cardrush_name(tmp_path):
+def test_history_button_finds_punctuation_free_cardrush_name(tmp_path, monkeypatch):
     import asyncio
     import sqlite3
     from types import SimpleNamespace
@@ -231,7 +230,6 @@ def test_history_button_finds_punctuation_free_cardrush_name(tmp_path):
             (2, 99133, 'カプシーヤミーウェイ', 'ノーマル', 'DBJH-JP019', 10, '2026-04-25'),
             (3, 99999, 'カプシーヤミーウェイ', 'OFプリズマティックシークレット', 'OTHER-JP019', 3000, '2026-04-25'),
         ])
-    before = path.read_bytes()
 
     async def run():
         reports = PriceReports(ReadOnlyPrices(path), None)
@@ -252,8 +250,8 @@ def test_history_button_finds_punctuation_free_cardrush_name(tmp_path):
         assert '1 条' in result.text
         assert not reports.sessions
 
-    asyncio.run(run())
-    assert path.read_bytes() == before
+    with unchanged_database(path, monkeypatch):
+        asyncio.run(run())
 
 
 def test_symbol_only_history_query_does_not_match_all_cards():

@@ -1,6 +1,5 @@
 """别名列表完整性、卡片身份和两种平台入口回归。"""
 import asyncio
-import hashlib
 import subprocess
 import sys
 
@@ -11,24 +10,22 @@ from nonebot.exception import FinishedException
 from sothis_bot.services import ygocard
 from sothis_bot.services.card_aliases import query_alias_reply
 from sothis_bot.services.card_catalog import CardCatalog
-from test_catalog_service import catalog
-from test_ygocard_query import matchers
+from support.sqlite import unchanged_database
 
 
 @pytest.mark.parametrize('target', ['青眼白龙', '白龙青眼', 'Blue-Eyes White Dragon',
                                   '1234', '００００１２３４', '1235', '100000001', '社长的龙'])
-def test_query_lists_all_aliases_for_canonical_card_without_writes(catalog, target):
+def test_query_lists_all_aliases_for_canonical_card_without_writes(catalog, target, monkeypatch):
     aliases = ['社长的龙', '小白龙', 'Blue dragon'] + [f'昵称{i}' for i in range(25)]
     for alias in aliases:
         catalog.add_alias('1234', alias)
     catalog.add_alias('1234', 'Ｂｌｕｅ dragon')
     catalog.add_alias('2000', '其他卡昵称')
-    before = hashlib.sha256(catalog.path.read_bytes()).digest()
-    reply = asyncio.run(query_alias_reply(catalog, target))
+    with unchanged_database(catalog.path, monkeypatch):
+        reply = asyncio.run(query_alias_reply(catalog, target))
     assert reply.splitlines()[0] == '青眼白龙的别名：'
     assert set(reply.splitlines()[1:]) == set(aliases)
     assert len(reply.splitlines()) == len(aliases) + 1
-    assert hashlib.sha256(catalog.path.read_bytes()).digest() == before
 
 
 def test_empty_missing_ambiguous_and_temporary_cards(catalog, tmp_path):

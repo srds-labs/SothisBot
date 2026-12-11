@@ -72,3 +72,25 @@ def test_failures_collection_errors_and_empty_selection_fail(workspace, monkeypa
     assert "failure detail" in capsys.readouterr().out
     report = next((workspace[0] / ".cache/test-runs").glob("*/summary.json"))
     assert json.loads(report.read_text(encoding="utf-8"))["results"][0]["exit_code"] == code
+
+
+@pytest.mark.parametrize("combine_code", [0, 1])
+def test_coverage_collects_subprocesses_and_propagates_report_failure(workspace, monkeypatch, combine_code):
+    monkeypatch.setattr(runner.sys, "argv", ["runner", "--group", "qq", "--coverage"])
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        assert kwargs['env']['COVERAGE_RCFILE'] == str(workspace[0] / '.coveragerc')
+        assert Path(kwargs['env']['COVERAGE_FILE']).parent.is_dir()
+        if 'combine' in command:
+            assert '--keep' in command
+            return SimpleNamespace(returncode=combine_code, stdout='combine result\n')
+        if 'json' in command:
+            Path(command[-1]).write_text(json.dumps({'totals': {'percent_covered': 50.0}}))
+        return SimpleNamespace(returncode=0, stdout='1 passed in 0.01s\n')
+
+    monkeypatch.setattr(runner.subprocess, 'run', run)
+    assert runner.main() == combine_code
+    assert commands[0][1:6] == ['-m', 'coverage', 'run', '-m', 'pytest']
+    assert len(commands) == (3 if combine_code == 0 else 2)

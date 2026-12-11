@@ -16,7 +16,6 @@ from sothis_bot.qq_official.prices import PriceQueries
 from test_qq_alias_choices import CONFIG, click, messages, source
 from test_qq_preview import INFO, NOW
 from test_history_markdown import transport
-from test_catalog_service import catalog
 
 
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group-no-at'])

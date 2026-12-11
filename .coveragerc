@@ -1,0 +1,12 @@
+[run]
+branch = True
+parallel = True
+relative_files = True
+source =
+    sothis_bot
+    scripts
+    deploy
+patch = subprocess
+
+[report]
+precision = 2

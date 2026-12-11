@@ -2,6 +2,8 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
+from support.sqlite import unchanged_database
+
 from sothis_bot.features.card_prices.models import CardVersion
 from sothis_bot.features.card_prices.service import ComparisonService
 from sothis_bot.features.cardrush.models import PriceRecord
@@ -10,7 +12,7 @@ from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
 from sothis_bot.services.price_reports import PriceReports
 
 
-def test_urara_three_pser_versions_match_distinct_histories_without_writing(tmp_path):
+def test_urara_three_pser_versions_match_distinct_histories_without_writing(tmp_path, monkeypatch):
     path = tmp_path/'prices.db'
     repo = PriceRepository(path)
     repo.save_prices([
@@ -21,7 +23,6 @@ def test_urara_three_pser_versions_match_distinct_histories_without_writing(tmp_
         PriceRecord(99991, '灰流うらら(立ち)', 9999, 'プリズマティックシークレット', 'PAC1-JP016X', None),
         PriceRecord(99992, '別のカード(立ち)', 9999, 'プリズマティックシークレット', 'PAC1-JP016', None),
     ], observed_at='2026-11-18T00:00:00Z')
-    before = path.read_bytes()
     versions = [CardVersion(500828, 'LPST-JP009', 'PSER'),
                 CardVersion(61639, 'PAC1-JP016', 'PSER'),
                 CardVersion(61767, 'PAC1-JP016(异画)', 'PSER')]
@@ -36,5 +37,5 @@ def test_urara_three_pser_versions_match_distinct_histories_without_writing(tmp_
                              ('灰流うらら', 'PAC1-JP017(异画)'), ('灰流うらら', 'PAC1-JP016(亚版)')]:
             assert await reports.exact_version(name, CardVersion(1, number, 'PSER')) == []
         assert [p.price for p in await reader.get_price_history(found[2][0].product_id)] == [8000]
-    asyncio.run(run())
-    assert path.read_bytes() == before
+    with unchanged_database(path, monkeypatch):
+        asyncio.run(run())

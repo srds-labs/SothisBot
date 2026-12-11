@@ -9,8 +9,7 @@ from nonebot.exception import FinishedException
 
 from sothis_bot.services import ygocard
 from scripts.card_catalog import catalog as importer
-from test_catalog_service import catalog, record
-from test_ygocard_query import matchers
+from support.catalog import record
 
 
 def add_cards(catalog, *records):

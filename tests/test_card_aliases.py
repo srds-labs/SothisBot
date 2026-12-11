@@ -7,7 +7,7 @@ import pytest
 from sothis_bot.services.card_aliases import add_alias_reply
 from sothis_bot.services.card_catalog import AmbiguousCardName, CardCatalog
 from scripts.card_catalog import catalog as importer
-from test_catalog_service import catalog, record
+from support.catalog import record
 
 
 def test_alias_is_persistent_idempotent_and_resolves_artwork(catalog):

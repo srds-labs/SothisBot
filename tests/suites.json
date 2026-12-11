@@ -146,7 +146,8 @@
       "tests/test_project_metadata.py",
       "tests/test_removed_features_contract.py",
       "tests/test_safe_update.py",
-      "tests/test_test_runner.py"
+      "tests/test_test_runner.py",
+      "tests/test_test_support.py"
     ]
   },
   "excluded": {

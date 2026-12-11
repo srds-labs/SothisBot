@@ -107,17 +107,26 @@ def test_cache_persists_limits_concurrency_no_overlap_and_retains_old(tmp_path):
     asyncio.run(run())
 
 
-def test_scheduler_repeats_and_shutdown_cancels(tmp_path):
+def test_scheduler_repeats_and_shutdown_cancels(monkeypatch):
+    from support.clock import AsyncioClock, ManualClock
+    from sothis_bot.services.mycard_archive import front_stats
+
     async def run():
-        cache=FrontStats(interval=.01); count=0
+        clock = ManualClock()
+        monkeypatch.setattr(front_stats, 'asyncio', AsyncioClock(clock))
+        cache=FrontStats(interval=.01, clock=clock); count=0
         async def refresh():
             nonlocal count
             count+=1
         cache.refresh=refresh
         cache.start();task=cache.task;cache.start();assert cache.task is task
-        await asyncio.sleep(1.05)
-        assert count>=2
+        delay, first = await clock.next_sleep()
+        assert count == 1 and delay == pytest.approx(.01)
+        clock.advance(delay, first)
+        delay, second = await clock.next_sleep()
+        assert count == 2 and delay == pytest.approx(.01)
         await cache.close(); assert task.done() and cache.task is None
+        assert second.cancelled() and count == 2
     asyncio.run(run())
 
 

@@ -249,7 +249,9 @@ from sothis_bot.qq_official.plugin import register
 from sothis_bot.qq_official.config import PilotConfig
 config=PilotConfig('app','synthetic',groups=frozenset({'g','next-group'}))
 state=SimpleNamespace(claim_event=Mock(return_value=True))
-queries=SimpleNamespace(state=state,notifications=None,handle=AsyncMock(return_value=None))
+from sothis_bot.qq_official.business import Queries
+queries=Queries(None,state=state)
+queries.handle=AsyncMock(return_value=None)
 client=SimpleNamespace(self_id='app',send_to_group=AsyncMock(return_value=SimpleNamespace(id='reply')))
 client.send=MethodType(Bot.send,client)
 def event(id,text,group='g',robot=False,at=False):
