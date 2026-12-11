@@ -6,7 +6,7 @@
 - 开发组织：**SRDS Labs（神人科技）**；全称：**Supreme Realm of Divine Souls**。
 - 正式仓库：[srds-labs/SothisBot](https://github.com/srds-labs/SothisBot)。
 - Sothis 来自古埃及天狼星女神，象征星辰、光明、时间、秩序与信息传递，继承 Hikari 的光明意象。
-- 此次仅迁移 GitHub 仓库及修改源码中的品牌标识。生产升级、服务重启、正式 Release、QQ 平台资料修改均须另行明确授权。
+- 第一阶段仅迁移 GitHub 仓库及修改源码中的品牌标识；用户随后明确授权服务器相关更新，第二阶段的实际部署记录见本文末尾。正式 Release、QQ 平台资料修改和历史数据改写不在此次服务器授权范围内。
 
 ## 仓库迁移记录（2026-12-11）
 
@@ -36,7 +36,7 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
 | Python 项目元数据 | `hikari-bot` → `sothis-bot`，同步 `uv.lock`；`tool.uv.package = false`，不发布新 Python 包、不改变依赖版本 |
 | Python 模块与插件发现 | 保留 `hikari_bot`、`hikari_bot/plugins`；导入路径、相对资源路径、源码编辑器索引保持一致，无需建立第二套模块状态 |
 | 用户可见品牌 | 管理页标题、页头、控制台标识、QQ 入口帮助、新 YDK 的作者注释改用新名称 |
-| systemd 模板说明 | 只改 `Description`；文件名、工作目录和启动命令不改，未安装到生产 |
+| systemd 模板说明 | 只改 `Description`；文件名、工作目录和启动命令不改，第二阶段已更新生产说明 |
 | 配置及启动入口 | 保留所有 `HIKARI_*` / `SRBS_*`、`.env.prod`、`bot.py`、`qq_bot.py`、`run_srbs.py` |
 | 数据、缓存、日志、会话 | 原文件名和目录继续使用；`hikari.db`、Cookie `__Host-hikari_editor`、日志文件格式不变 |
 | API、QQ 指令、插件内部标识 | 路由、消息/事件字段、`hikari-pair` 配对口令前缀、Java/Frida 标识、临时文件前缀、HTTP User-Agent 保持兼容 |
@@ -48,7 +48,7 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
 应另开迁移任务，先设计旧配置回退、双名称冲突处理和持久化状态迁移，验证后再切换；不要无差别全局替换。
 根目录当前没有 LICENSE，GitHub 也未识别许可证；本次没有擅自添加许可证、改变版权人或重写第三方许可。
 
-## 生产只读盘点
+## 部署前的生产只读盘点
 
 2026-12-11 检查时，以下服务均为 active。此记录只描述当时状态，不是新版本上线证明。
 
@@ -66,7 +66,7 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
 | 使用统计 | `~/.local/share/hikari-bot/usage.sqlite3` |
 | 官方 QQ 配置与状态 | `~/.config/srbs/`、`~/.local/share/srbs/`；systemd credentials 沿用原名 |
 
-服务器 Git remote 仍为 `git@github.com:ParseeX/hikari-bot.git`；本次不修改生产配置。
+仓库迁移阶段，服务器 Git remote 为 `git@github.com:ParseeX/hikari-bot.git`；后续已更新，见第二阶段记录。
 服务器安装了 Docker，但机器人已核实为上述 systemd 部署；不据此推断主机上其他容器的归属或修改其挂载。
 自建 Docker 用户升级时须显式沿用原 Compose project 名、命名卷及 bind mount 绝对路径，防止新目录名生成空卷。
 
@@ -80,7 +80,7 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
 使用临时配置做依赖锁校验和配置、部署脚本、持久化、MyCard、QQ、文案与源码编辑器回归，不访问生产凭据、不 SSH、不发 Release。
 部署脚本测试通过替身命令验证，不会真正重启服务。保留的自动部署工作流不应通过“试跑”验收，以免触达生产。
 
-## 获得生产授权后的升级步骤（尚未执行）
+## 获得生产授权后的通用升级步骤
 
 1. 重新确认后端 HEAD、工作区、服务运行时长、官方 current 指向、管理发布器路径和回滚版本均可用。
    检查正在进行的 MyCard 观战和手机会话，选择维护窗口；重启会中断在途连接，不能靠回退代码恢复遗漏消息或录像。
@@ -109,7 +109,7 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
   旧名称保留策略、组织权限和外部集成影响需重新确认。不要创建替代仓库，也不能把 Git bundle 当作 Issues/Stars 的恢复方式。
 - **未来生产升级**：后端恢复维护窗口前记录的代码与依赖；官方 QQ 恢复此前保留的 release/current，按授权重启受影响服务。
   本次没有数据库 schema 改动，不应回灌旧数据库覆盖升级后产生的新消息、录像和用户操作；如发现数据问题另行评估。
-- **限制**：代码回滚无法撤销停机、丢失的在途事件、外部通知或 QQ 平台审核。上述步骤未在生产执行。
+- **限制**：代码回滚无法撤销停机、丢失的在途事件、外部通知或 QQ 平台审核。生产恢复演练未执行，不能声称已实测完整回滚。
 
 ## 验证与待办
 
@@ -136,6 +136,48 @@ GitHub 仓库描述和本地 `origin` 已更新。本地共享 Git 配置的其�
 
 本地 `git diff --check` 通过，受跟踪工作区干净，原有未跟踪文件清单与迁移前完全一致。
 
-生产部署、真实 QQ 客户端显示、平台资料更名与正式 Release 均未执行。
+第一阶段未执行生产部署；用户随后授权的服务器更新见下节。真实 QQ 客户端显示、平台资料更名与正式 Release 仍未执行。
 仓库转移已直接完成，不需要用户手工创建目标仓库或重新上传代码。
 后续如 GitHub App 安装按仓库授权导致组织内不可见，应在组织的 GitHub Apps 安装设置中单独授权 SothisBot，不能通过分享 Token 处理。
+
+## 第二阶段：服务器更新（2026-12-11，用户后续授权）
+
+用户要求一并修改服务器上受迁移影响的部分。核验后执行以下变更，未移动任何数据目录、未改凭据名称或权限，未重命名 unit 或 Python 导入路径。
+
+| 对象 | 实际变更和状态 |
+| --- | --- |
+| 服务器仓库 | `/home/xyk/hikari-bot` fast-forward 到 `398fe31`，工作区干净；origin 改为 `git@github.com:srds-labs/SothisBot.git`，`git push --dry-run origin HEAD:main` 成功 |
+| 官方 QQ 与后台 | 从原发布副本复制，只应用本次迁移补丁；新 current 为 `/home/xyk/srbs/releases/sothis-398fe31-kbjn3efi`，保留所有无关独立改动 |
+| 官方 QQ | `srbs.service` 于 16:41:47 JST 重启，日志确认重新连接，所检日志无 traceback |
+| 文案后台 | `hikari-output-editor.service` 于 16:41:46 JST 重启；公网 `https://bot.xyk.one/` 返回 200，标题为 Sothis Bot；回环根页 200、Cache-Control 为 no-store，未登录 `/api/templates` 和 `/api/session` 为 401 |
+| 服务显示说明 | `bot.service`、`srbs.service`、`hikari-output-editor.service`、`hikari-source-publisher.service`、`jihuanshe-bridge.service` 的 Description 改用 Sothis Bot；其余 unit 内容及 drop-in 不变，执行 daemon-reload |
+| 采集后端 | 检查时有 9 条观战连接，因此未重启 `bot.service`。磁盘代码已更新，但已加载的旧 YDK 作者注释要到下次正常重启后才完全切换 |
+| 桥接和转发 | 手机桥接、MyCard 隧道、源码发布器均未重启，PID/启动时间保持不变；固定发布器代码路径继续保留 |
+| 运行依赖 | 原 Python 环境保持不变；此次第三方依赖未变，无需执行生产 `uv sync`。测试工具安装在备份目录的独立 `test-tools`，未装入生产环境 |
+
+发布前将新副本复制到隔离验证目录，使用生产官方 QQ Python 配合独立测试工具运行：
+MyCard 归档 **31 passed**、文案后台 **36 passed**，合计 **67 passed**；离线入口正常。
+切换后观察到 MyCard 索引继续增长：matches 从 432081 到 432107，replays 从 144389 到 144397，
+deck_observations 从 113886 到 113892；这是实际持续归档的证据，不等同于每场录像均完整或 QQ 客户端已验收。
+
+未将后端整个版本强行覆盖到官方 QQ：后者原本存在图像、桥接等独立版本差异，已逐文件确认本次补丁范围外内容完全保留。
+源码发布器原有的跨版本一致性检查仍然有效；未在生产提交草稿来测试实际源码发布。
+
+### 本次服务器恢复材料
+
+受限目录：`/home/xyk/srbs/deploy-backups/sothis-398fe31-20261211`。
+包含旧 Git 配置、旧提交及发布指针记录、5 个 unit 及现有 drop-in、迁移补丁和验证日志。
+6 个数据库通过 SQLite backup API 创建一致性副本并执行 `PRAGMA quick_check`，全部通过：
+后端 `hikari.db`、MyCard archive/short-links/admin-sessions、官方 versions 和编辑器 admin-sessions。
+文案覆盖文件如存在也保存在受限备份中；未把任何备份或凭据提交到 Git。
+
+旧发布副本 `/home/xyk/srbs/releases/history-chart-flow-5s1QFm3t` 保留。
+需要回滚时，先取得对应维护授权、确认没有后续发布/工作区改动，再以 `xyk` 执行：
+
+```bash
+python3 /home/xyk/srbs/deploy-backups/sothis-398fe31-20261211/deploy.py rollback
+```
+
+恢复脚本先验证发布指针、Git 状态和 unit 未被后续操作修改，再恢复旧官方发布指针、重启官方 QQ/后台、恢复 unit 和旧 remote。
+后端代码回到旧提交的 detached HEAD，采集进程不会被该脚本重启；后续维护时需要检查并重新选择工作分支。
+脚本不会回灌数据库，以免覆盖部署之后新增的录像、会话和用户操作。恢复脚本已做语法/前置条件检查，未实际执行生产回滚。
