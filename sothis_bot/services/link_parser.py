@@ -37,7 +37,7 @@ def load_result(directory):
 
 
 class LinkParser:
-    def __init__(self, *, timeout=105):
+    def __init__(self, *, timeout=None):
         self.timeout = timeout
         self.lock = asyncio.Lock()
 
@@ -67,7 +67,10 @@ class LinkParser:
                     cwd=directory, env=env, stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name != 'nt')
                 try:
-                    await asyncio.wait_for(process.wait(), self.timeout)
+                    from .voice_audio import AUDIO_TIMEOUT
+                    audio = text.strip().removeprefix('/').split(maxsplit=1)[:1] == ['bm']
+                    timeout = self.timeout if self.timeout is not None else AUDIO_TIMEOUT if audio else 105
+                    await asyncio.wait_for(process.wait(), timeout)
                     if process.returncode != 0:
                         return Result()
                     return await asyncio.to_thread(load_result, root)

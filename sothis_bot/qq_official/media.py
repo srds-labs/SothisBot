@@ -59,12 +59,15 @@ class NamedFileBot:
     def _extract_qq_media(message):
         values = Bot._extract_qq_media(message)
         files = message['file_file']
+        if not files:
+            files = [part for part in message if part.type in {'file_audio', 'file_video'}
+                     and isinstance(part.data.get('content'), bytes) and len(part.data['content']) > 4_000_000]
         if files:
-            name = files[-1].data.get('file_name')
+            name = files[-1].data.get('file_name') or ('voice.mp3' if files[-1].type == 'file_audio' else 'video.mp4' if files[-1].type == 'file_video' else None)
             if name:
                 if PurePath(name).name != name or '/' in name or '\\' in name or len(name) > 128:
                     raise ValueError('附件文件名无效')
-                # SDK 仅为 >10 MiB 设置 file_name；这个字段会选择分片上传。
+                # 官方直传上限 5 MB；提前改用分片，但保持语音/视频的 file_type。
                 values['file_name'] = name
         return values
 
@@ -80,6 +83,8 @@ class NamedFileBot:
 
     async def send(self, event, message):
         message = output_message(message)
-        if Message(message)['file_file']:
+        if Message(message)['file_file'] or any(
+                part.type in {'file_audio', 'file_video'} and isinstance(part.data.get('content'), bytes)
+                and len(part.data['content']) > 4_000_000 for part in message):
             return await Bot.send(self, event, message)
         return await self.bot.send(event, message)

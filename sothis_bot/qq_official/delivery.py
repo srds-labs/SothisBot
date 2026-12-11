@@ -44,8 +44,9 @@ class ReplyPager:
         self.seen = OrderedDict()
         self.lock = asyncio.Lock()
 
-    def capacity(self, event, kind):
-        limit, lifetime = LIMITS[kind]
+    def capacity(self, event, kind, *, lifetime=None):
+        limit, default_lifetime = LIMITS[kind]
+        lifetime = default_lifetime if lifetime is None else lifetime
         stamp = event.timestamp
         if isinstance(stamp, str):
             try:

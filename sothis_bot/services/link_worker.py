@@ -50,7 +50,9 @@ async def download(directory, text, *, search_title=False):
         _, url = await parser.extract_download_urls(bvid=match[1], page_index=index)
         if not url:
             return []
-        path = await parser.downloader.download_audio(url, audio_name=f'{match[1]}-{index}.mp3', ext_headers=parser.headers)
+        from sothis_bot.services.voice_audio import download_source, prepare_voice
+        source = await download_source(url, directory / 'source.audio', headers=parser.headers)
+        path = await prepare_voice(source, directory / f'{match[1]}-{index + 1}.mp3')
         return save_media(directory, 'audio', path)
 
     for parser_type in BaseParser.get_all_subclass():
@@ -62,6 +64,9 @@ async def download(directory, text, *, search_title=False):
                     if isinstance(content, (VideoContent, AudioContent)):
                         path = await content.path_task.safe_get()
                         if path:
+                            if isinstance(content, AudioContent):
+                                from sothis_bot.services.voice_audio import prepare_voice
+                                path = await prepare_voice(path, directory / 'voice.mp3')
                             return save_media(directory, 'video' if isinstance(content, VideoContent) else 'audio', path)
                 return []
     return []

@@ -74,7 +74,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
             return
         request = request_from_event(bot, event)
         key = context(bot, event)
-        if key is None or not pager.capacity(event, key[1]):
+        if key is None or not pager.capacity(event, key[1], lifetime=3600 if is_download_request(request) else None):
             return
         if isinstance(event, GroupMessageCreateEvent):
             if getattr(event.author, 'bot', False):
@@ -104,7 +104,9 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
         if is_download_request(request):
             try:
-                result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=120)
+                from sothis_bot.services.voice_audio import AUDIO_TIMEOUT
+                timeout = AUDIO_TIMEOUT + 15 if command == 'bm' else 120
+                result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=timeout)
                 await results.send_download(bot, event, result)
             except Exception:
                 logger.warning('Official QQ download did not complete; no reply or retry')
