@@ -132,4 +132,3 @@ asyncio.run(run())
 '''
     result = subprocess.run([sys.executable, "-c", script, str(tmp_path)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-3000:] + result.stdout[-2000:]
-
