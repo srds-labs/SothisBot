@@ -9,7 +9,7 @@ from sothis_bot.qq_official.business import Queries
 from sothis_bot.qq_official.commands import is_group_request, parse_command
 from sothis_bot.qq_official.events import request_from_event
 from sothis_bot.services.link_parser import LinkParser
-from sothis_bot.services.platform import Result
+from sothis_bot.services.platform import Result, Media
 from test_official_shared_video import shared_event, URL
 
 
@@ -146,12 +146,12 @@ from types import SimpleNamespace
 from sothis_bot.qq_official.plugin import register
 from sothis_bot.qq_official.config import PilotConfig
 from sothis_bot.qq_official.business import Queries
-from sothis_bot.services.platform import Result
+from sothis_bot.services.platform import Result, Media
 from test_official_shared_video import shared_event,URL
-from test_history_markdown import transport
+from test_download_silent import media_transport as transport
 from test_qq_alias_choices import messages
 async def run():
-    links=SimpleNamespace(parse=AsyncMock(return_value=Result('parsed')))
+    links=SimpleNamespace(parse=AsyncMock(return_value=Result(media=(Media('video', b'video', 'v.mp4'),))))
     config=PilotConfig('synthetic-app','fake',users=frozenset({'u'}),accept_joined_groups=True)
     handler=register(config,queries=Queries(None,links=links)).handlers[0].call
     for kind in ('group','group_at','c2c'):

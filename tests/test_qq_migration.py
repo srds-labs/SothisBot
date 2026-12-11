@@ -415,7 +415,7 @@ class ParserTests(unittest.IsolatedAsyncioTestCase):
             client.send_to_group.assert_not_awaited()
         self.assertNotIn('nonebot_plugin_parser', sys.modules)
         invalid = await LinkParser().parse('bm invalid')
-        self.assertIn('正确的 BV', invalid.media[0])
+        self.assertEqual(invalid, Result())
 
     async def test_manifest_rejects_path_escape_and_preserves_media(self):
         from sothis_bot.services.link_parser import load_result
@@ -426,7 +426,7 @@ class ParserTests(unittest.IsolatedAsyncioTestCase):
             manifest.write_text(json.dumps([dict(kind='video', path='video', name='v.mp4')]))
             result = load_result(root)
             self.assertEqual(result.media, (Media('video', b'video', 'v.mp4'),))
-            manifest.write_text(json.dumps([dict(kind='file', path='../outside')]))
+            manifest.write_text(json.dumps([dict(kind='video', path='../outside')]))
             with self.assertRaises(ValueError):
                 load_result(root)
 

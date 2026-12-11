@@ -75,7 +75,7 @@ def test_disabled_automatic_parser_and_stale_candidate_are_silent():
         result = await queries.handle(request('https://www.bilibili.com/video/BV1xx411c7mD'), '', '')
         assert not result.text
         explicit = await queries.handle(request('bm BV1xx411c7mD'), 'bm', 'BV1xx411c7mD')
-        assert '已关闭' in explicit.text
+        assert not explicit.text and not explicit.media
         links.parse.assert_not_awaited()
         client = AsyncMock()
         assert await AliasChoices(None).handle(client, event(), '候选页', 'missing 0')

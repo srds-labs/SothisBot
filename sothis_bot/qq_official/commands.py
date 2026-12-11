@@ -49,6 +49,18 @@ def is_group_request(text: str, *, price_active=False):
         or (price_active and not argument and re.fullmatch(r'(?:[0-9]{1,3}|[A-Za-z+]{1,12}|简中|取消|退出)', command))
     )
 
+def is_download_request(request):
+    """下载独立静默处理；显式业务命令中的链接仍属于原业务。"""
+    if request.shared_video is not None:
+        return True
+    command, _ = parse_command(request.text)
+    if command in {'bm', 'ym', 'blogin'}:
+        return True
+    from sothis_bot.services.link_targets import link_target
+    return bool(link_target(request.text) and
+                (link_target(command) or not is_group_request(command)))
+
+
 async def reply_for(text: str, catalog=None) -> str | None:
     if is_help_request(text):
         return present('common.help', {'content': help_text()})

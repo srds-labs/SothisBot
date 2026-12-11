@@ -120,15 +120,13 @@ def test_nested_price_fragments_respect_parent_order_and_escape_dynamic_data(sto
     assert '](https' not in text and text.mode=='markdown'
 
 
-def test_worker_messages_and_parser_text_have_editable_templates(store, tmp_path):
+def test_download_errors_and_external_text_have_no_editable_reply(tmp_path):
     from sothis_bot.services.link_parser import load_result
-    root=tmp_path/'worker';root.mkdir()
-    (root/'result.json').write_text(json.dumps([{'kind':'text','code':'audio_missing'},{'kind':'text','text':'外部标题'}]),encoding='utf-8')
-    publish(store,'links.audio_missing',template='没有找到音轨。')
-    publish(store,'links.parsed_text',template='解析结果：{parsed_text}',mode='markdown')
-    with using_wording(present): result=load_result(root)
-    assert result.media[0]=='没有找到音轨。'
-    assert result.media[1]=='解析结果：外部标题' and result.media[1].mode=='markdown'
+    assert 'links.audio_missing' not in SCHEMA['states']
+    assert 'links.parsed_text' not in SCHEMA['states']
+    (tmp_path/'result.json').write_text(json.dumps([{'kind':'text','text':'外部标题'}]),encoding='utf-8')
+    with pytest.raises(ValueError):
+        load_result(tmp_path)
 
 
 def test_history_navigation_separates_primary_parts_and_errors():

@@ -42,6 +42,27 @@ class ResultDelivery:
         value = self.pending.get(context(bot, event))
         return value is not None and value.expires > self.clock()
 
+    async def send_download(self, bot, event, result):
+        """下载只发送一个音视频，不缓存续页，也不发送任何失败提示。"""
+        key = context(bot, event)
+        self.pending.pop(key, None)
+        self.pager.pending.pop(key, None)
+        if key is None or not self.pager.capacity(event, key[1]) or result is None:
+            return
+        from sothis_bot.services.platform import Media
+        from sothis_bot.services.link_parser import MAX_BYTES
+        for media in result.media:
+            if not isinstance(media, Media) or media.kind not in {'video', 'audio'}:
+                continue
+            if not isinstance(media.data, bytes) or not 0 < len(media.data) <= MAX_BYTES:
+                return
+            try:
+                segment = getattr(MessageSegment, 'file_' + media.kind)(media.data, file_name=media.name or None)
+                await asyncio.wait_for(bot.send(event, segment), timeout=90)
+            except Exception:
+                pass
+            return
+
     async def send(self, bot, event, result=None, *, markdown_images=False, combine_last_caption=False):
         key = context(bot, event)
         if key is None:

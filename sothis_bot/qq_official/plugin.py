@@ -5,7 +5,7 @@ from nonebot.adapters.qq import Bot
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreateEvent, GroupMessageCreateEvent, MessageEvent
 from nonebot.rule import Rule
 
-from .commands import parse_command, reply_for, is_group_request
+from .commands import parse_command, reply_for, is_group_request, is_download_request
 from .delivery import ReplyPager
 from .preview import handle_preview
 from .card_actions import CardActions
@@ -30,7 +30,6 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
     results = ResultDelivery(pager)
     from .alias_choices import AliasChoices
     choices = AliasChoices(catalog)
-    video_choices = AliasChoices(None, page_command='视频候选页')
     from .price_history import HistoryButtons
     history_buttons = HistoryButtons(queries.price_reports, results)
     cards = CardActions(catalog, image_loader=image_loader, price_backend=price_backend, result_delivery=results, price_history=history_buttons)
@@ -87,7 +86,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
         if not gate.claim(request):
             return
         if request.session in inflight:
-            await bot.send(event, present('paging.plugin_e278b7fd', {}))
+            if not is_download_request(request):
+                await bot.send(event, present('paging.plugin_e278b7fd', {}))
             return
         inflight.add(request.session)
         try:
@@ -102,6 +102,13 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
     async def dispatch(bot, event, request):
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
+        if is_download_request(request):
+            try:
+                result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=120)
+                await results.send_download(bot, event, result)
+            except Exception:
+                logger.warning('Official QQ download did not complete; no reply or retry')
+            return
         if command == "继续" and not argument and results.has_pending(bot, event):
             await results.send(bot, event)
             return
@@ -120,8 +127,6 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
                 if price_backend is not None:
                     price_backend.cancel(context(bot, event))
                 return
-            if await video_choices.handle(bot, event, command, argument):
-                return
             if await choices.handle(bot, event, command, argument):
                 return
             result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=120)
@@ -137,18 +142,6 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
                 if isinstance(result.text, AliasAdded):
                     from .alias_undo import send_added
                     await send_added(bot, event, result.text)
-                    return
-                from sothis_bot.services.bilibili_search import VideoChoices
-                if isinstance(result, VideoChoices):
-                    from .output_templates import escape
-                    labels = [f"{i+1}. {video['author'] or '未知作者'} · {video['duration']}"
-                              for i, video in enumerate(result.candidates)]
-                    buttons = [(labels[i][:24],
-                                'https://www.bilibili.com/video/' + video['bvid'])
-                               for i, video in enumerate(result.candidates)]
-                    await video_choices.offer(bot, event, buttons,
-                        prompt=present('links.video_choices', {'title': result.title}),
-                        details=[escape(label) for label in labels])
                     return
                 await results.send(bot, event, result,
                                    markdown_images=command in {'每日一卡', '随机一卡'})

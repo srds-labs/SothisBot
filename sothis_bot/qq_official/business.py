@@ -34,6 +34,20 @@ class Queries:
         from sothis_bot.services.mycard_front import FrontDecks
         self.front_decks = front_decks if front_decks is not None else FrontDecks()
 
+    async def download(self, request, command, argument):
+        if self.links is None or command in {'ym', 'blogin'}:
+            return Result()
+        if self.notifications and not await asyncio.to_thread(self.notifications.bus.setting, request.actor.key, 'parser'):
+            return Result()
+        if request.shared_video is not None:
+            if request.shared_video:
+                return await self.links.parse(request.shared_video)
+            if request.shared_video_title:
+                return await self.links.parse(request.shared_video_title, search_title=True)
+            return Result()
+        from sothis_bot.services.link_targets import link_target
+        return await self.links.parse(f'bm {argument}' if command == 'bm' else link_target(request.text))
+
     @render_outputs
     async def handle(self, request, command, argument):
         from sothis_bot.services.platform_state import BindingConflict
@@ -45,6 +59,12 @@ class Queries:
             return Result(present('binding.conflict'))
 
     async def _handle(self, request, command, argument):
+        from .commands import is_download_request
+        if is_download_request(request):
+            try:
+                return await self.download(request, command, argument)
+            except Exception:
+                return Result()
         if command == '前排卡组信息':
             from .front_decks import render_front_decks
             try:
@@ -53,17 +73,6 @@ class Queries:
                 from .preview import report
                 report('front_decks_failed', error)
                 return Result(present('front_decks.failed'))
-        if request.shared_video is not None:
-            if self.links is None:
-                return None
-            if self.notifications and not await asyncio.to_thread(self.notifications.bus.setting, request.actor.key, 'parser'):
-                return Result()
-            if not request.shared_video:
-                if request.shared_video_title:
-                    options = {'author': request.shared_video_author} if request.shared_video_author else {}
-                    return await self.links.parse(request.shared_video_title, search_title=True, **options)
-                return Result(present('links.shared_video_missing'))
-            return await self.links.parse(request.shared_video)
         if command in {'查询别名', '别名查询', '别名'}:
             from sothis_bot.services.card_aliases import query_alias_reply
             return Result(await query_alias_reply(self.catalog, argument))
@@ -198,15 +207,6 @@ class Queries:
             if not self.deck_renderer:
                 return Result(present('deck.business_bdca74be', {}))
             return await self.deck_renderer.render(command, argument)
-        if self.links:
-            from sothis_bot.services.link_targets import link_target
-            if command == 'ym':
-                return Result(present('links.business_ba9cbce5', {}))
-            target = link_target(request.text)
-            if command == 'bm' or target:
-                if self.notifications and not await asyncio.to_thread(self.notifications.bus.setting, request.actor.key, 'parser'):
-                    return Result(present('links.business_d2ee8c4a', {})) if command == 'bm' else Result()
-                return await self.links.parse(f'bm {argument}' if command == 'bm' else target)
         if request.attachments:
             return Result()
         return None

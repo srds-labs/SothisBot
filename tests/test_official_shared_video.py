@@ -11,7 +11,7 @@ import pytest
 
 from sothis_bot.qq_official.business import Queries
 from sothis_bot.qq_official.events import request_from_event
-from sothis_bot.services.platform import Result
+from sothis_bot.services.platform import Result, Media
 
 
 URL = 'https://www.bilibili.com/video/BV1xx411c7mD?p=2'
@@ -60,7 +60,7 @@ def test_card_without_usable_url_explains_copy_link_and_never_searches_title(url
     state = SimpleNamespace(bind=AsyncMock())
     request = request_from_event(SimpleNamespace(self_id='app'), event)
     result = asyncio.run(Queries(None, links=links, state=state).handle(request, '绑定', 'some-player'))
-    assert '复制链接' in result.text
+    assert result == Result()
     links.parse.assert_not_awaited()
     state.bind.assert_not_awaited()
 
@@ -162,12 +162,12 @@ from types import SimpleNamespace
 from sothis_bot.qq_official.plugin import register
 from sothis_bot.qq_official.config import PilotConfig
 from sothis_bot.qq_official.business import Queries
-from sothis_bot.services.platform import Result
+from sothis_bot.services.platform import Result, Media
 from test_official_shared_video import shared_event, URL
-from test_history_markdown import transport
+from test_download_silent import media_transport as transport
 from test_qq_alias_choices import messages
 async def run():
-    links=SimpleNamespace(parse=AsyncMock(return_value=Result('parsed video')))
+    links=SimpleNamespace(parse=AsyncMock(return_value=Result(media=(Media('video', b'video', 'v.mp4'),))))
     admin=SimpleNamespace(handle=AsyncMock(return_value=None), management=None)
     config=PilotConfig('synthetic-app','fake',users=frozenset({'u'}),accept_joined_groups=True)
     handler=register(config,queries=Queries(None,links=links,admin=admin)).handlers[0].call
@@ -177,7 +177,7 @@ async def run():
         await handler(client,event)
         await handler(client,event)
         assert len(messages(client)) == 1
-        assert messages(client)[0].json['content']=='parsed video'
+        assert messages(client)[0].json['msg_type']==7
         links.parse.assert_awaited_with(URL)
     assert links.parse.await_count==3
     admin.handle.assert_not_awaited()
@@ -187,7 +187,7 @@ async def run():
     client=transport()
     event=shared_event(id='missing',content='',ark_data={'fields':{'tag':'哔哩哔哩'}})
     await handler(client,event)
-    assert '复制链接' in messages(client)[0].json['content']
+    assert not messages(client)
 asyncio.run(run())
 '''
     result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True)

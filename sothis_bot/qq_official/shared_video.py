@@ -1,4 +1,4 @@
-"""从官方卡片提取视频身份；缺少地址时仅将来源明确的标题/作者交给搜索。"""
+"""从官方卡片提取视频身份；缺少地址时仅将来源明确的标题交给搜索。"""
 from html import unescape
 import json
 import re
@@ -110,18 +110,7 @@ def card_video(card):
     return None
 
 
-def card_author(card):
-    for node in card_nodes(card):
-        for key in ('author_name', 'up_name', 'upname', 'uploader', 'author', 'owner'):
-            author = node.get(key)
-            if isinstance(author, dict):
-                author = author.get('name') or author.get('uname')
-            if isinstance(author, str) and 1 <= len(author.strip()) <= 80:
-                return unescape(author).strip()
-    return ''
-
-
-def shared_metadata(event):
+def shared_title(event):
     """只取 B 站来源卡片的标题，普通正文和其他应用不触发标题搜索。"""
     queue = [(event, 0)]
     visited = 0
@@ -134,19 +123,11 @@ def shared_metadata(event):
         source = ' '.join(str(value(fields, k, ''))[:256] for k in ('tag', 'tags', 'source')).lower()
         title = value(fields, 'title')
         if any(name in source for name in SOURCES) and isinstance(title, str) and 1 <= len(title.strip()) <= 200:
-            return title.strip(), card_author(value(node, 'ark_data'))
+            return title.strip()
         children = value(node, 'msg_elements')
         if value(node, 'message_type') == 102 and depth < 4 and isinstance(children, (list, tuple)):
             queue.extend((child, depth + 1) for child in children[:64 - visited - len(queue)])
-    return '', ''
-
-
-def shared_title(event):
-    return shared_metadata(event)[0]
-
-
-def shared_author(event):
-    return shared_metadata(event)[1]
+    return ''
 
 
 def shared_video(event):

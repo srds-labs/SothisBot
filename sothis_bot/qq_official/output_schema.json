@@ -500,21 +500,15 @@
         "关闭解析"
       ],
       "status": "部分接入",
-      "implementation": "隔离进程复用原解析器；提取官方及旧格式卡片地址。B 站卡片缺链接时搜索完整标题，唯一同名自动下载，多条用按钮选择；保留直接发视频、不先发预览卡片和下载修复。",
-      "differences": "官方小程序卡片可能只有标题、来源和图片，没有旧插件使用的原链接。按用户选择，以搜索前三页最多 60 条结果判断：唯一完整同名自动下载，多条按作者和时长选择；不能保证与卡片原视频相同，可能遇到同名或搬运。按钮仅发起者可用，10 分钟过期；长作者名按钮缩短，正文保留完整作者和时长。无同名结果或无标题时需原链接。转发记录仅处理首个识别到的视频；旧 Cookie 不迁移，原媒体限制保留。",
+      "implementation": "官方 QQ 音视频下载每次最多发送一个成功下载的视频或音频；所有其他情况静默。原链接优先，缺链接的 B 站卡片仅按标题搜索，唯一完整同名才下载。",
+      "differences": "标题搜索检查前三页最多 60 条结果，按 BV 去重后必须只有一条完整同名。不同作者同名仍视为多条；不检索作者、不列候选、不发送封面或介绍。标题唯一不保证就是卡片原视频。",
       "qq": "3 秒测试视频曾可播放；2026-11-17 服务器下载并检查通过约 61 秒、4 MB 的 B 站音视频，无前置预览卡片；本次真实转发卡片和 QQ 播放待用户验收。",
       "remaining": "YouTube 音频下载组件、旧群解析开关及需登录站点配置。",
-      "coverage": "此字段是第三方解析器已经生成的内容，当前只能添加前后文字和选择发送格式，不能重排第三方内部字段；程序自身的用法、下载失败等提示已另列可编辑。B 站视频仍不先发送预览卡片。",
-      "tests": "模板与实际回复调用链、关联段落的组合预览及兼容性回归；QQ 客户端仍需自行验收。",
-      "updated": "2026-11-16",
-      "related": [
-        {
-          "label": "查询失败、分页和媒体发送提示",
-          "feature": "paging",
-          "key": "paging.request_failed"
-        }
-      ],
-      "reason": "已实测此类官方 B 站小程序卡片缺少原视频地址，无法照搬 NapCat 的精确取址；标题搜索是用户确认的替代方式，不是原链接解析。继续使用隔离下载器，未迁移旧登录凭据。",
+      "coverage": "仅开启/关闭解析的管理回复可编辑；下载无文字输出。",
+      "tests": "合成官方 QQ 事件验证单个媒体与失败静默；真实 QQ 客户端另行验收。",
+      "updated": "2026-12-11",
+      "related": [],
+      "reason": "官方 QQ 部分卡片不提供原链接；按用户要求保留标题唯一匹配并将音视频下载失败统一静默。",
       "pending_work": "YouTube 音频下载组件、旧群解析开关及需登录站点配置。"
     },
     "translation": {
@@ -2513,21 +2507,6 @@
       "note": "命中此场景时返回的回复。",
       "category": "error"
     },
-    "links.business_ba9cbce5": {
-      "feature": "links",
-      "label": "暂不支持 YouTube 视频下载。",
-      "template": "暂不支持 YouTube 视频下载。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/qq_official/business.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "error",
-      "previous_default_templates": [
-        "当前环境未启用 YouTube 音频下载组件；未将音频命令改成视频发送。"
-      ]
-    },
     "translation.business_f10cf063": {
       "feature": "translation",
       "label": "翻译失败，请稍后再试。",
@@ -2582,21 +2561,6 @@
       "source": "sothis_bot/qq_official/business.py",
       "note": "命中此场景时返回的回复。",
       "category": "main"
-    },
-    "links.business_d2ee8c4a": {
-      "feature": "links",
-      "label": "本会话的链接解析已关闭。",
-      "template": "本会话的链接解析已关闭。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/qq_official/business.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "error",
-      "previous_default_templates": [
-        "当前官方会话的链接解析已关闭。"
-      ]
     },
     "calculation.business_be309d04": {
       "feature": "calculation",
@@ -4551,60 +4515,6 @@
       "note": "命中此场景时返回的回复。",
       "category": "error"
     },
-    "links.link_parser_89428994": {
-      "feature": "links",
-      "label": "链接消息过长。",
-      "template": "链接消息过长。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/services/link_parser.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "error"
-    },
-    "links.link_parser_ecde216f": {
-      "feature": "links",
-      "label": "正在解析其他媒体，请稍后再试。",
-      "template": "正在解析其他媒体，请稍后再试。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/services/link_parser.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "error"
-    },
-    "links.link_parser_abcdf26a": {
-      "feature": "links",
-      "label": "解析或下载失败，请稍后重试。",
-      "template": "解析或下载失败，请稍后重试。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/services/link_parser.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "error",
-      "previous_default_templates": [
-        "链接解析或下载失败；未自动重试。需要登录的平台须另行配置，旧 Cookie 未迁移。"
-      ]
-    },
-    "links.link_parser_1479679f": {
-      "feature": "links",
-      "label": "解析超时，请稍后重试。",
-      "template": "解析超时，请稍后重试。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/services/link_parser.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "error",
-      "previous_default_templates": [
-        "链接解析超时；未自动重试，请稍后再试或直接打开原链接。"
-      ]
-    },
     "translation.translation_457fa801": {
       "feature": "translation",
       "label": "翻译/x译x [内容]；语言支持：中、繁、英、日、韩、法、俄、德",
@@ -6161,105 +6071,6 @@
       "fragment": true,
       "preview_root": "price_history.price_reports_47b24a67",
       "category": "part"
-    },
-    "links.audio_usage": {
-      "feature": "links",
-      "label": "请发送正确的 BV 号：bm BV号 [分集]",
-      "template": "请发送正确的 BV 号：bm BV号 [分集]",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.audio_missing": {
-      "feature": "links",
-      "label": "未找到可下载的音频",
-      "template": "未找到可下载的音频",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.partial": {
-      "feature": "links",
-      "label": "部分媒体下载或渲染失败；已保留可用内容。",
-      "template": "部分媒体下载或渲染失败；已保留可用内容。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.empty_result": {
-      "feature": "links",
-      "label": "解析未得到可发送内容；可能超过媒体大小/时长限制，请直接打开原链接。",
-      "template": "解析未得到可发送内容；可能超过媒体大小/时长限制，请直接打开原链接。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.video_choices": {
-      "feature": "links",
-      "label": "多条精确同名视频的选择提示",
-      "template": "找到多条同名视频：{title}\n请通过下方按钮选择作者和时长。",
-      "fields": {
-        "title": "卡片中的视频标题"
-      },
-      "samples": {
-        "title": "你在山东做混的人"
-      },
-      "mode": "markdown",
-      "fragment": false,
-      "category": "main"
-    },
-    "links.bili_title_missing": {
-      "feature": "links",
-      "label": "未找到完整同名视频",
-      "template": "没有找到标题完全相同的视频，请发送原视频链接。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.bili_search_failed": {
-      "feature": "links",
-      "label": "B 站标题搜索失败",
-      "template": "暂时无法搜索这个视频，请稍后再试，或发送原视频链接。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.shared_video_missing": {
-      "feature": "links",
-      "label": "B 站转发卡片缺少视频链接",
-      "template": "这张 B 站卡片没有提供可用的视频链接，请在 B 站选择“分享 → 复制链接”后发给我。",
-      "fields": {},
-      "samples": {},
-      "mode": "text",
-      "fragment": false,
-      "category": "error"
-    },
-    "links.parsed_text": {
-      "feature": "links",
-      "label": "解析器返回的文字",
-      "template": "{parsed_text}",
-      "fields": {
-        "parsed_text": "第三方解析结果（标题、作者或简介等原始数据）"
-      },
-      "samples": {
-        "parsed_text": "视频标题：游戏王新卡介绍\n作者：示例创作者\n简介：本期介绍新卡的效果与用法。"
-      },
-      "mode": "text",
-      "fragment": false,
-      "note": "此字段是第三方解析器已经生成的内容，当前只能添加前后文字和选择发送格式，不能重排第三方内部字段；程序自身的用法、下载失败等提示已另列可编辑。B 站视频仍不先发送预览卡片。",
-      "category": "main"
     },
     "paging.markdown_image_failed": {
       "feature": "paging",
