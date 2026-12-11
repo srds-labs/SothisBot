@@ -96,14 +96,23 @@ def test_menu_limits_and_existing_help_commands():
     menu = json.loads(path.read_text(encoding='utf-8'))['menu']
     width = lambda text: sum(1 if ord(char) < 128 else 2 for char in text)
     assert 1 <= len(menu['items']) <= 10
+    # 底部菜单在实际客户端会直接发送；不能放入等待用户补参数的命令。
+    no_argument_commands = {
+        '每日一卡', '查分', '首胜查询', '历史', '胜率查询',
+        '前排卡组信息', '卡价日报', '帮助', '文字帮助',
+    }
     for group in menu['items']:
         assert width(group['name']) <= 10
-        assert group['type'] == 'menu'
-        assert 1 <= len(group['sub_menu_items']) <= 5
-        for item in group['sub_menu_items']:
+        if group['type'] == 'menu':
+            assert 1 <= len(group['sub_menu_items']) <= 5
+            children = group['sub_menu_items']
+        else:
+            children = [group]
+        for item in children:
             assert width(item['name']) <= 14
             if item['type'] == 'send_message':
-                command = item['send_message'].strip()
+                command = item['send_message']
+                assert command in no_argument_commands
                 assert command in {'帮助', '文字帮助'} or command in help_text()
             else:
                 assert item['type'] == 'link'
