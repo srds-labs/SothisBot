@@ -96,10 +96,15 @@ def test_menu_limits_and_existing_help_commands():
     menu = json.loads(path.read_text(encoding='utf-8'))['menu']
     width = lambda text: sum(1 if ord(char) < 128 else 2 for char in text)
     assert 1 <= len(menu['items']) <= 10
+    history = next(item for item in menu['items'] if item['name'] == '战绩')
+    assert [(item['name'], item['send_message']) for item in history['sub_menu_items']] == [
+        ('本月历史', '历史'), ('胜率查询', '胜率查询'), ('首胜查询', '首胜查询')]
+    assert next(item for item in menu['items'] if item['name'] == '帮助') == {
+        'name': '帮助', 'type': 'send_message', 'send_message': '帮助'}
     # 底部菜单在实际客户端会直接发送；不能放入等待用户补参数的命令。
     no_argument_commands = {
-        '每日一卡', '查分', '首胜查询', '历史', '胜率查询',
-        '前排卡组信息', '卡价日报', '帮助', '文字帮助',
+        '每日一卡', '首胜查询', '历史', '胜率查询',
+        '前排卡组信息', '卡价日报', '帮助',
     }
     for group in menu['items']:
         assert width(group['name']) <= 10
@@ -113,7 +118,7 @@ def test_menu_limits_and_existing_help_commands():
             if item['type'] == 'send_message':
                 command = item['send_message']
                 assert command in no_argument_commands
-                assert command in {'帮助', '文字帮助'} or command in help_text()
+                assert command == '帮助' or command in help_text()
             else:
                 assert item['type'] == 'link'
                 assert item['link'] == 'https://ygo.xyk.one/deck'

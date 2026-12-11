@@ -124,6 +124,16 @@ class PlatformState:
                 raise ValueError('群内与私聊已有不同绑定，需明确选择后再关联；未覆盖记录')
             db.execute('INSERT INTO verified_member_links VALUES (?,?,?)', (member_key, user_key, evidence))
 
+    def daily_card_key(self, actor):
+        """只读复用已核验同人关系；不依赖 MyCard 绑定，不改权限或会话身份。"""
+        self.key(actor)
+        if actor.kind not in {'member', 'user'}:
+            raise ValueError('每日一卡必须属于用户')
+        if not self.path.exists():
+            return Identity('qq_official', actor.app, 'user', actor.opaque_id).key
+        with sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=5) as db:
+            return self._binding_key(db, actor)
+
     def link_legacy(self, actor, legacy_user, *, evidence):
         """仅供受控部署工具调用；不是聊天命令，不按昵称/数字相同自动关联。"""
         if actor.kind != 'user' or not legacy_user.isascii() or not legacy_user.isdigit() or not evidence:

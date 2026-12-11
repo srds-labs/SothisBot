@@ -56,14 +56,13 @@
       "pending_work": ""
     },
     "score": {
-      "label": "查分与首胜",
+      "label": "首胜查询",
       "commands": [
-        "查分 [用户名]",
         "首胜查询 [用户名]",
         "首赢查询 [用户名]"
       ],
       "status": "已接入",
-      "implementation": "读取 MyCard 公开分数、排名和今日首胜；缺少用户名时读取当前身份绑定。",
+      "implementation": "读取 MyCard 今日首胜；缺少用户名时读取当前身份绑定。",
       "differences": "旧 QQ 绑定不会为其他人自动沿用；未绑定提示在“MyCard 绑定”编辑。",
       "qq": "新文案和全部分支待用户验收。",
       "remaining": "无新增待接入命令；QQ 未验证项以上述记录为准。",
@@ -191,13 +190,13 @@
         "每日一卡"
       ],
       "status": "已接入",
-      "implementation": "按官方身份和日期稳定选择卡片，返回卡图。",
-      "differences": "身份种子由数字 QQ 号变成平台身份，因此当天抽到的卡可能不同。完整卡面以单条 Markdown 图片发送，保留原图比例；客户端显示大小待自行验收。",
+      "implementation": "按同一官方用户和日本日期稳定选择卡片；跨群与私聊共用当天结果，复用已核验同人关联，不要求绑定 MyCard。",
+      "differences": "旧分群抽取记录保留，首次访问时优先沿用已有结果；当天结果确定后暂时缺图也不重抽。完整卡面以单条 Markdown 图片发送，保留原图比例。",
       "qq": "新入口完整命令待验收。",
       "remaining": "无新增待接入命令；QQ 未验证项以上述记录为准。",
       "coverage": "主要回复、引用段落和错误提示分开列出。点击引用段落可编辑内部字样；主要回复可调整段落及变量顺序。查询数值、第三方原文与图片/PDF内部内容仍由原服务生成。",
       "tests": "模板与实际回复调用链、关联段落的组合预览及兼容性回归；QQ 客户端仍需自行验收。",
-      "updated": "2026-11-16",
+      "updated": "2026-12-12",
       "related": [
         {
           "label": "查询失败、分页和媒体发送提示",
@@ -205,7 +204,7 @@
           "key": "paging.request_failed"
         }
       ],
-      "reason": "每日随机结果的种子使用平台身份，不能继续使用未知的原 QQ 号；按要求与卡图共用 Markdown 图片发送方式。",
+      "reason": "只统一每日一卡的用户键，不改消息会话、权限或订阅目标；不同 OpenID 不按昵称或 MyCard 用户名猜测合并。",
       "pending_work": ""
     },
     "calculation": {
@@ -2423,26 +2422,6 @@
       "source": "sothis_bot/qq_official/business.py",
       "note": "命中此场景时返回的回复。",
       "category": "error"
-    },
-    "score.business_f71c3bbc": {
-      "feature": "score",
-      "label": "玩家：{argument}",
-      "template": "玩家：{argument}\n当前分数：{value2}\n当前排名：{value3}",
-      "fields": {
-        "argument": "MyCard 用户名",
-        "value2": "当前分数",
-        "value3": "当前排名"
-      },
-      "samples": {
-        "argument": "示例玩家A",
-        "value2": "1523.45",
-        "value3": "86"
-      },
-      "mode": "text",
-      "fragment": false,
-      "source": "sothis_bot/qq_official/business.py",
-      "note": "命中此场景时返回的回复。",
-      "category": "main"
     },
     "score.business_b98c4ab7": {
       "feature": "score",

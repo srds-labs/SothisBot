@@ -6,10 +6,9 @@
         "name": "战绩",
         "type": "menu",
         "sub_menu_items": [
-          {"name": "积分排名", "type": "send_message", "send_message": "查分"},
-          {"name": "首胜查询", "type": "send_message", "send_message": "首胜查询"},
-          {"name": "历史战绩", "type": "send_message", "send_message": "历史"},
-          {"name": "胜率查询", "type": "send_message", "send_message": "胜率查询"}
+          {"name": "本月历史", "type": "send_message", "send_message": "历史"},
+          {"name": "胜率查询", "type": "send_message", "send_message": "胜率查询"},
+          {"name": "首胜查询", "type": "send_message", "send_message": "首胜查询"}
         ]
       },
       {
@@ -21,14 +20,7 @@
         ]
       },
       {"name": "卡价日报", "type": "send_message", "send_message": "卡价日报"},
-      {
-        "name": "帮助",
-        "type": "menu",
-        "sub_menu_items": [
-          {"name": "功能帮助", "type": "send_message", "send_message": "帮助"},
-          {"name": "文字帮助", "type": "send_message", "send_message": "文字帮助"}
-        ]
-      }
+      {"name": "帮助", "type": "send_message", "send_message": "帮助"}
     ]
   }
 }

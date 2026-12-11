@@ -349,7 +349,7 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('失败', result.text)
         self.assertNotIn('未完成', result.text)
 
-    async def test_daily_card_is_stable_but_platform_scoped(self):
+    async def test_daily_card_is_shared_across_conversations(self):
         catalog = Mock(random_id=Mock(return_value=123))
         queries = Queries(catalog, image_loader=AsyncMock(return_value=b'image'))
         await queries.handle(request(), '每日一卡', '')
@@ -357,7 +357,8 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
         await queries.handle(request(), '每日一卡', '')
         self.assertEqual(first, catalog.random_id.call_args.args[0])
         await queries.handle(request(kind='group'), '每日一卡', '')
-        self.assertNotEqual(first, catalog.random_id.call_args.args[0])
+        self.assertEqual(first, catalog.random_id.call_args.args[0])
+        self.assertEqual(catalog.random_id.call_count, 1)
 
     async def test_attachment_event_is_silent_without_downloading(self):
         req = request()
@@ -532,7 +533,7 @@ def test_unbound_mycard_queries_explain_username_and_rebinding(tmp_path):
     async def run():
         state = PlatformState(tmp_path)
         queries = Queries(None, state=state)
-        for command in ('历史', '11月历史', '26年11月历史', '查分', '首胜查询', '首赢查询', '胜率查询', '胜率统计'):
+        for command in ('历史', '11月历史', '26年11月历史', '首胜查询', '首赢查询', '胜率查询', '胜率统计'):
             result = await queries.handle(request(command, kind='group'), command, '')
             assert f'{command} 用户名' in result.text
             assert '绑定 用户名' in result.text

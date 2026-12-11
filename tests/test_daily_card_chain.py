@@ -1,10 +1,88 @@
 """每日一卡沿固定候选链恢复，未绑定用户也适用。"""
 import asyncio
 import hashlib
+import sqlite3
+from dataclasses import replace
 from unittest.mock import AsyncMock, Mock
 
-from sothis_bot.services.daily_cards import DailyCards
+import pytest
+
+from sothis_bot.services.daily_cards import DailyCards, shared_actor_key
 from test_qq_migration import request
+from sothis_bot.services.platform import Identity
+from sothis_bot.services.platform_state import PlatformState
+
+
+@pytest.mark.parametrize('first', ['c2c', 'group', 'group_at'])
+def test_same_user_same_card_across_groups_private_and_restart(tmp_path, first):
+    catalog = Mock(random_id=Mock(side_effect=lambda seed: seed % 100000))
+    image = AsyncMock(side_effect=lambda code: str(code).encode())
+    path = tmp_path / 'daily.sqlite3'
+    draw = DailyCards(catalog, image, path=path)
+    expected = asyncio.run(draw.draw(request(kind=first), day='2026-12-12'))
+    for source in [request(), request(kind='group', group='a'), request(kind='group_at', group='b')]:
+        draw = DailyCards(catalog, image, path=path)
+        assert asyncio.run(draw.draw(source, day='2026-12-12')) == expected
+    assert catalog.random_id.call_count == 1
+    asyncio.run(draw.draw(request(user='other'), day='2026-12-12'))
+    other_app = replace(request(), actor=Identity('qq_official', 'other-app', 'user', 'u'))
+    asyncio.run(draw.draw(other_app, day='2026-12-12'))
+    asyncio.run(draw.draw(request(), day='2026-12-13'))
+    assert catalog.random_id.call_count == 4
+
+
+def test_verified_identity_links_share_draw_without_mycard_binding(tmp_path):
+    state = PlatformState(tmp_path)
+    member, private = request(kind='group', user='member'), request(user='private')
+    state.link_member(member.actor, private.actor, evidence='synthetic verified pair')
+    draw = DailyCards(Mock(random_id=Mock(return_value=123)), AsyncMock(return_value=b'image'),
+                      actor_key=state.daily_card_key)
+    for source in [member, request(kind='group', user='member', group='other'), private]:
+        assert asyncio.run(draw.draw(source)) == b'image'
+    assert draw.catalog.random_id.call_count == 1
+    assert state.binding(private.actor) is None
+
+
+def test_old_scoped_draw_is_preserved_and_becomes_shared(tmp_path):
+    source = request(kind='group', group='old-group')
+    draw = DailyCards(Mock(), AsyncMock(return_value=b'old-image'), path=tmp_path / 'daily.sqlite3')
+    old_key = hashlib.sha256(source.actor.key.encode()).hexdigest()
+    draw._save('2026-12-12', old_key, 2, 123)
+    assert asyncio.run(draw.draw(source, day='2026-12-12')) == b'old-image'
+    assert asyncio.run(draw.draw(request(), day='2026-12-12')) == b'old-image'
+    draw.catalog.random_id.assert_not_called()
+    assert draw._read('2026-12-12', old_key) == (2, 123)
+    with sqlite3.connect(draw.path) as db:
+        assert db.execute('SELECT COUNT(*) FROM daily_cards').fetchone()[0] == 2
+
+
+def test_saved_card_missing_does_not_redraw():
+    catalog = Mock(random_id=Mock(return_value=123))
+    image = AsyncMock(side_effect=[b'image', None])
+    draw = DailyCards(catalog, image)
+    assert asyncio.run(draw.draw(request())) == b'image'
+    assert asyncio.run(draw.draw(request(kind='group'))) is None
+    catalog.random_id.assert_called_once()
+
+
+def test_concurrent_draws_with_different_image_availability_use_first_saved_card(tmp_path):
+    async def run():
+        waiting, release = asyncio.Event(), asyncio.Event()
+        async def slow_image(code):
+            if code == 11:
+                waiting.set()
+                await release.wait()
+            return str(code).encode()
+        path = tmp_path / 'daily.sqlite3'
+        slow = DailyCards(Mock(random_id=Mock(return_value=11)), slow_image, path=path)
+        fast = DailyCards(Mock(random_id=Mock(side_effect=[11, 22])),
+                          AsyncMock(side_effect=[None, b'22']), path=path)
+        task = asyncio.create_task(slow.draw(request(), day='2026-12-12'))
+        await waiting.wait()
+        result = await fast.draw(request(kind='group'), day='2026-12-12')
+        release.set()
+        assert await task == result == b'22'
+    asyncio.run(run())
 
 
 def test_unbound_command_uses_chain_and_reuses_result():
@@ -34,7 +112,7 @@ def test_chain_retries_deterministically_and_remembers_success(tmp_path):
     draw = DailyCards(catalog, image, path=path)
     assert asyncio.run(draw.draw(req, day='2026-11-22')) == b'image'
     assert calls == [11, 22]
-    first_seed = int.from_bytes(hashlib.sha256((req.actor.key+'_2026-11-22').encode()).digest()[:8], 'big')
+    first_seed = int.from_bytes(hashlib.sha256((shared_actor_key(req.actor)+'_2026-11-22').encode()).digest()[:8], 'big')
     assert catalog.random_id.call_args_list[0].args == (first_seed,)
     calls.clear()
     # 模拟进程重启后，仍先返回同一张成功卡，不重新尝试第一张。

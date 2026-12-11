@@ -153,16 +153,11 @@ class Queries:
                     return Result(present('calculation.business_be309d04', {}))
             heading, codes = present('calculation.business_2a9842bc', {}), "\n".join(map(str, cards))
             return Result(present('calculation.business_body_82946755', {'content': heading + codes, 'heading': heading, 'card_ids': codes}))
-        if command in {"首胜查询", "首赢查询", "查分"}:
+        if command in {"首胜查询", "首赢查询"}:
             if not argument and self.state:
                 argument = await asyncio.to_thread(self.state.binding, request.actor) or ""
             if not argument:
                 return binding_help(command)
-            if command == "查分":
-                info = await mycard.fetch_player_info(argument)
-                if not isinstance(info, dict) or "pt" not in info:
-                    return Result(present('score.business_b98c4ab7', {}))
-                return Result(present('score.business_f71c3bbc', {'argument': argument, 'value2': info['pt'], 'value3': info.get('arena_rank', '暂无')}))
             data = await mycard._api_get("arena/firstwin", {"username": argument})
             if not isinstance(data, dict) or "today" not in data:
                 return Result(present('score.business_b98c4ab7', {}))

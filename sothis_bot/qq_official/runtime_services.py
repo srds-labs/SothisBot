@@ -108,7 +108,8 @@ def build_migration_queries(home, catalog, *, price_backend=None, config=None, c
 
     management = Management(config, bus, restart=restart if credential_directory else None) if config else None
     return Queries(catalog, image_loader=media.full if media else None,
-                   daily_cards=DailyCards(catalog, media.full, path=directory / 'daily-cards.sqlite3') if media else None,
+                   daily_cards=DailyCards(catalog, media.full, path=directory / 'daily-cards.sqlite3',
+                                          actor_key=state.daily_card_key) if media else None,
                    deck_renderer=DeckRenderer(catalog, media.full) if media else None,
                    ruling=partial(conclusion, url='https://ocg-ruling-assistant.vercel.app/api/answer'),
                    state=state, links=LinkParser(), notifications=notifications,

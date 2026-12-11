@@ -117,13 +117,12 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
             return
         if command != "继续":
             results.pending.pop(context(bot, event), None)
-        from sothis_bot.services.help_menu import is_help_request, normalize_help_command
+        from sothis_bot.services.help_menu import is_help_request
         if request.shared_video is None and is_help_request(text):
             # 帮助优先于卡价/候选选择，英文 menu 不能被当作罕贵度。
             pager.pending.pop(context(bot, event), None)
             from .help import send_help
-            await send_help(bot, event, pager,
-                            text_only=normalize_help_command(text) == "文字帮助")
+            await send_help(bot, event)
             return
         try:
             if await history_buttons.handle(bot, event, request, command, argument):
