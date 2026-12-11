@@ -37,6 +37,7 @@ class Request:
     shared_video_title: str = field(default='', repr=False)
     mentioned_members: tuple[Identity, ...] = field(default=(), repr=False)
     mentions_everyone: bool = False
+    shared_video_cover: str = field(default='', repr=False)
 
     @property
     def session(self):

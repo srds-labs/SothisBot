@@ -53,10 +53,10 @@ class GatewaySocket:
 class SothisQQAdapter(Adapter):
     @staticmethod
     def payload_to_event(payload):
-        from .shared_video import shared_video, shared_title
+        from .shared_video import shared_video, shared_card_metadata
         message = payload.type in {'GROUP_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE', 'C2C_MESSAGE_CREATE'}
         target = shared_video(payload.data) if message else None
-        title = shared_title(payload.data) if target == '' else ''
+        title, cover = shared_card_metadata(payload.data) if target == '' else ('', '')
         if target == '':
             from .share_probe import capture_missing_card
             capture_missing_card(payload.data)
@@ -71,6 +71,7 @@ class SothisQQAdapter(Adapter):
             # 无论载荷是否伪造同名额外字段，都以本次受限提取结果覆盖。
             event._sothis_shared_video = target
             event._sothis_shared_video_title = title
+            event._sothis_shared_video_cover = cover
         return event
 
     @asynccontextmanager

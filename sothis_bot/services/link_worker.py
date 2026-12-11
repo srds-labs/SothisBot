@@ -19,7 +19,7 @@ def save_media(directory, kind, path):
     return [{'kind': kind, 'path': str(path.relative_to(directory)), 'name': path.name}]
 
 
-async def download(directory, text, *, search_title=False):
+async def download(directory, text, *, search_title=False, cover_url=''):
     import nonebot
     from sothis_bot.services.video_media import MAX_SOURCE_SECONDS, install_download_budget, prepare_video
     from sothis_bot.services.voice_audio import MAX_SOURCE_BYTES
@@ -39,6 +39,10 @@ async def download(directory, text, *, search_title=False):
     if search_title:
         from sothis_bot.services.bilibili_search import search_title as find_title
         candidates = await asyncio.wait_for(find_title(text), timeout=30)
+        if len(candidates) > 1 and cover_url:
+            from sothis_bot.services.cover_match import select_cover
+            selected = await select_cover(cover_url, candidates)
+            candidates = [selected] if selected else []
         if len(candidates) != 1:
             return []
         text = 'https://www.bilibili.com/video/' + candidates[0]['bvid']
@@ -80,7 +84,8 @@ async def run(directory):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     try:
         request = json.loads((directory / 'request.json').read_text(encoding='utf-8'))
-        rows = await download(directory, request['text'], search_title=request.get('search_title') is True)
+        rows = await download(directory, request['text'], search_title=request.get('search_title') is True,
+                              cover_url=request.get('cover_url', ''))
     except Exception:
         rows = []
     (directory / 'result.json').write_text(json.dumps(rows), encoding='utf-8')

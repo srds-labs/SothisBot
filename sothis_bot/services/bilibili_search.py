@@ -26,7 +26,10 @@ def exact_videos(title, rows):
             continue
         name = search_text(name, highlighted=True)
         if name == search_text(title):
-            found.setdefault(bvid, dict(bvid=bvid, title=name))
+            candidate = found.setdefault(bvid, dict(bvid=bvid, title=name))
+            cover = row.get('pic')
+            if isinstance(cover, str) and len(cover) <= 4096:
+                candidate.setdefault('cover', cover)
     return list(found.values())
 
 

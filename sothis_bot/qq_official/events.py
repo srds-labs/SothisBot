@@ -4,7 +4,7 @@ import time
 
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupMessageCreateEvent
 from sothis_bot.services.platform import Identity, Request
-from .shared_video import shared_video, shared_title
+from .shared_video import shared_video, shared_card_metadata
 
 
 def group_mentions(event, app):
@@ -43,10 +43,12 @@ def request_from_event(bot, event):
         actor = conversation = Identity("qq_official", app, "user", event.get_user_id())
     else:
         raise ValueError("不支持此事件")
+    title, cover = shared_card_metadata(event)
     return Request(actor, conversation, event.id, event.get_plaintext(),
                    tuple(event.attachments or ()),
                    getattr(event, '_sothis_shared_video', shared_video(event)),
-                   getattr(event, '_sothis_shared_video_title', shared_title(event)),
+                   getattr(event, '_sothis_shared_video_title', title),
+                   shared_video_cover=getattr(event, '_sothis_shared_video_cover', cover),
                    mentioned_members=members, mentions_everyone=everyone)
 
 

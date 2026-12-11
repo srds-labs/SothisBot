@@ -143,8 +143,8 @@ asyncio.run(run())
     assert result.returncode==0,result.stderr[-5000:]+result.stdout[-1000:]
 
 
-@pytest.mark.parametrize('matches', [0, 1, 2])
-def test_worker_downloads_only_unique_title_and_omits_cover_and_text(matches):
+@pytest.mark.parametrize('matches,cover_match', [(0, False), (1, False), (2, False), (2, True)])
+def test_worker_downloads_only_unique_title_and_omits_cover_and_text(matches, cover_match):
     script=r'''
 import asyncio,sys,tempfile,re
 from pathlib import Path
@@ -172,16 +172,21 @@ def load(name):
     return plugin
 nonebot.load_plugin=load
 count=int(sys.argv[1])
+use_cover=sys.argv[2]=='True'
+from sothis_bot.services import cover_match
+cover_match.select_cover=AsyncMock(return_value={'bvid':'BV0000000001'} if use_cover else None)
 bilibili_search.search_title=AsyncMock(return_value=[{'bvid':f'BV{i:010d}'} for i in range(count)])
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp);media=root/'video.mp4';media.write_bytes(b'video')
     video_media.prepare_video=AsyncMock(return_value=media)
-    result=asyncio.run(link_worker.download(root,'完整标题',search_title=True))
-    assert len(result)==int(count==1),result
-    assert parsed.await_count==int(count==1)
+    result=asyncio.run(link_worker.download(root,'完整标题',search_title=True,cover_url='https://gchat.qpic.cn/preview'))
+    assert len(result)==int(count==1 or use_cover),result
+    assert parsed.await_count==int(count==1 or use_cover)
+    assert cover_match.select_cover.await_count==int(count>1)
+    if count>1: assert cover_match.select_cover.call_args.args[0]=='https://gchat.qpic.cn/preview'
     if result: assert result[0]['kind']=='video' and result[0]['path']=='video.mp4'
 '''
-    result=subprocess.run([sys.executable,'-c',script,str(matches)],capture_output=True,text=True,timeout=30)
+    result=subprocess.run([sys.executable,'-c',script,str(matches),str(cover_match)],capture_output=True,text=True,timeout=30)
     assert result.returncode==0,result.stderr[-5000:]+result.stdout[-1000:]
 
 

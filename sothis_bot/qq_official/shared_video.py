@@ -1,4 +1,4 @@
-"""从官方卡片提取视频身份；缺少地址时仅将来源明确的标题交给搜索。"""
+"""从官方卡片提取视频身份；缺少地址时将同一卡片的标题及封面交给搜索筛选。"""
 from html import unescape
 import json
 import re
@@ -110,8 +110,8 @@ def card_video(card):
     return None
 
 
-def shared_title(event):
-    """只取 B 站来源卡片的标题，普通正文和其他应用不触发标题搜索。"""
+def shared_card_metadata(event):
+    """从同一张 B 站卡片提取标题和预览图，不使用来源图标或其他卡片。"""
     queue = [(event, 0)]
     visited = 0
     while queue and visited < 64:
@@ -123,11 +123,16 @@ def shared_title(event):
         source = ' '.join(str(value(fields, k, ''))[:256] for k in ('tag', 'tags', 'source')).lower()
         title = value(fields, 'title')
         if any(name in source for name in SOURCES) and isinstance(title, str) and 1 <= len(title.strip()) <= 200:
-            return title.strip()
+            preview = value(fields, 'preview', '')
+            return title.strip(), preview if isinstance(preview, str) and len(preview) <= 4096 else ''
         children = value(node, 'msg_elements')
         if value(node, 'message_type') == 102 and depth < 4 and isinstance(children, (list, tuple)):
             queue.extend((child, depth + 1) for child in children[:64 - visited - len(queue)])
-    return ''
+    return '', ''
+
+
+def shared_title(event):
+    return shared_card_metadata(event)[0]
 
 
 def shared_video(event):

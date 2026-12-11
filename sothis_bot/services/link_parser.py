@@ -43,23 +43,23 @@ class LinkParser:
         self.timeout = timeout
         self.lock = asyncio.Lock()
 
-    async def parse(self, text, *, search_title=False):
+    async def parse(self, text, *, search_title=False, cover_url=''):
         try:
-            return await self._parse(text, search_title=search_title)
+            return await self._parse(text, search_title=search_title, cover_url=cover_url)
         except Exception:
             return Result()
 
-    async def _parse(self, text, *, search_title):
+    async def _parse(self, text, *, search_title, cover_url=''):
         if not search_title and text.strip().removeprefix('/').split(maxsplit=1)[:1] != ['bm']:
             text = link_target(text)
             if text is None:
                 return Result()
-        if len(text) > 16000 or self.lock.locked():
+        if len(text) > 16000 or not isinstance(cover_url, str) or len(cover_url) > 4096 or self.lock.locked():
             return Result()
         async with self.lock:
             with TemporaryDirectory(prefix='sothis-parser-') as directory:
                 root = Path(directory)
-                (root / 'request.json').write_text(json.dumps({'text': text, 'search_title': search_title}), encoding='utf-8')
+                (root / 'request.json').write_text(json.dumps({'text': text, 'search_title': search_title, 'cover_url': cover_url if search_title else ''}), encoding='utf-8')
                 env = {key: value for key, value in os.environ.items()
                        if key.upper() in {'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC'}}
                 env.update(HOME=directory, USERPROFILE=directory, TEMP=directory, TMP=directory,

@@ -43,7 +43,8 @@ class Queries:
             if request.shared_video:
                 return await self.links.parse(request.shared_video)
             if request.shared_video_title:
-                return await self.links.parse(request.shared_video_title, search_title=True)
+                options = {'cover_url': request.shared_video_cover} if request.shared_video_cover else {}
+                return await self.links.parse(request.shared_video_title, search_title=True, **options)
             return Result()
         from sothis_bot.services.link_targets import link_target
         return await self.links.parse(f'bm {argument}' if command == 'bm' else link_target(request.text))
