@@ -1,11 +1,11 @@
 import asyncio
 
-from hikari_bot.features.cardrush.models import (
+from sothis_bot.features.cardrush.models import (
     PricePoint,
     PriceRecord,
     PriceSnapshot,
 )
-from hikari_bot.features.cardrush.service import CardrushService
+from sothis_bot.features.cardrush.service import CardrushService
 
 
 class FakeClient:

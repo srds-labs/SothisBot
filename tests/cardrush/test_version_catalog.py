@@ -7,10 +7,10 @@ import sqlite3
 import pytest
 
 from scripts.card_catalog import catalog as importer
-from hikari_bot.features.card_prices.client import JhsUnavailable
-from hikari_bot.features.card_prices.models import JhsPrice
-from hikari_bot.features.card_prices.service import ComparisonService
-from hikari_bot.features.card_prices.version_catalog import VersionCatalog, shared_version_catalog
+from sothis_bot.features.card_prices.client import JhsUnavailable
+from sothis_bot.features.card_prices.models import JhsPrice
+from sothis_bot.features.card_prices.service import ComparisonService
+from sothis_bot.features.card_prices.version_catalog import VersionCatalog, shared_version_catalog
 
 
 NAME = '伝説の白き龍'
@@ -197,7 +197,7 @@ def test_unmapped_card_can_discover_and_bind_one_verified_identity(data):
         db.execute('UPDATE jhs_cards SET card_id=NULL')
     client = Client()
     async def search(name):
-        from hikari_bot.features.card_prices.models import CardVersion
+        from sothis_bot.features.card_prices.models import CardVersion
         return [CardVersion.from_dict(r) for r in response()['versions']]
     client.versions = search
     found = asyncio.run(ComparisonService(client, None, VersionCatalog(data)).versions(NAME, catalog_id=1))

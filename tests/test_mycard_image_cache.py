@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
 
-from hikari_bot.services.mycard_archive.image_cache import CardImageCache
-from hikari_bot.services.mycard_archive.library import DeckLibrary
+from sothis_bot.services.mycard_archive.image_cache import CardImageCache
+from sothis_bot.services.mycard_archive.library import DeckLibrary
 
 
 def library(tmp_path):
@@ -55,7 +55,7 @@ def test_inventory_rejects_blank_cache_and_rechecks_aged_backup(tmp_path):
 
 
 def test_prefetch_only_missing_deduplicates_and_enables_offline_render(tmp_path, monkeypatch):
-    from hikari_bot.services import ygocard, ygodeck
+    from sothis_bot.services import ygocard, ygodeck
 
     archive = library(tmp_path)
     record(archive, [1,2,2,3], [4], [5])
@@ -249,7 +249,7 @@ def test_plugin_registers_background_lifecycle_without_waiting_for_downloads(mon
         on_startup=lambda fn: hooks.setdefault('start', fn),
         on_shutdown=lambda fn: hooks.setdefault('stop', fn)))
     spec = importlib.util.spec_from_file_location('image_cache_plugin_test',
-        Path('hikari_bot/plugins/mycard_image_cache.py'))
+        Path('sothis_bot/plugins/mycard_image_cache.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     calls = []

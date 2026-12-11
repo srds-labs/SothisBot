@@ -8,8 +8,8 @@ import pytest
 from nonebot.adapters.onebot.v11 import Message, PrivateMessageEvent
 from nonebot.permission import SUPERUSER
 
-from hikari_bot.services.mycard_archive import opponent_watch as module
-from hikari_bot.services.mycard_archive.opponent_watch import OpponentWatch, WatchedAccounts
+from sothis_bot.services.mycard_archive import opponent_watch as module
+from sothis_bot.services.mycard_archive.opponent_watch import OpponentWatch, WatchedAccounts
 
 
 def room(room_id="one", players=("关注玩家", "对手")):
@@ -209,7 +209,7 @@ def test_link_precedes_render_and_slow_image_does_not_block_next_link(tmp_path, 
 
 def load_plugin(monkeypatch, tmp_path):
     import nonebot
-    import hikari_bot.core.commands
+    import sothis_bot.core.commands
 
     class Matcher:
         def __init__(self, **kwargs):
@@ -221,11 +221,11 @@ def load_plugin(monkeypatch, tmp_path):
             self.message = message
             raise Finished()
 
-    monkeypatch.setattr(hikari_bot.core.commands, "on_cmd", lambda cmd, **kw: Matcher(**kw))
+    monkeypatch.setattr(sothis_bot.core.commands, "on_cmd", lambda cmd, **kw: Matcher(**kw))
     monkeypatch.setattr(nonebot, "get_driver", lambda: SimpleNamespace(
         on_startup=lambda fn: fn, on_bot_connect=lambda fn: fn,
         on_bot_disconnect=lambda fn: fn, on_shutdown=lambda fn: fn))
-    spec = importlib.util.spec_from_file_location("watch_monitor_test", Path("hikari_bot/plugins/monitors/mycard.py"))
+    spec = importlib.util.spec_from_file_location("watch_monitor_test", Path("sothis_bot/plugins/monitors/mycard.py"))
     plugin = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plugin)
     plugin.settings = SimpleNamespace(mycard_archive_dir=tmp_path, superusers={"123"}, mycard_capture_enabled=False)

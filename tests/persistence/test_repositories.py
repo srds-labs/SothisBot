@@ -1,12 +1,12 @@
 import pytest
 
-from hikari_bot.persistence.database import StateDatabase
-from hikari_bot.persistence.repositories import StateRepository
+from sothis_bot.persistence.database import StateDatabase
+from sothis_bot.persistence.repositories import StateRepository
 
 
 @pytest.fixture
 def repository(tmp_path):
-    return StateRepository(StateDatabase(tmp_path / "hikari.db"))
+    return StateRepository(StateDatabase(tmp_path / "sothis.db"))
 
 
 def test_flags_default_to_enabled_and_persist_false(repository):

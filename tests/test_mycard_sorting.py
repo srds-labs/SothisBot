@@ -6,13 +6,13 @@ import zipfile
 
 import pytest
 
-from hikari_bot.services.card_catalog import CardCatalog
-from hikari_bot.services.mycard_archive import sorting
-from hikari_bot.services.mycard_archive.presentation import deck_url
-from hikari_bot.services.mycard_archive.presentation import deck_links
-from hikari_bot.services.mycard_archive.library import DeckVersion
-from hikari_bot.services.mycard_archive.replay import Deck
-from hikari_bot.services.mycard_archive.store import ArchiveStore
+from sothis_bot.services.card_catalog import CardCatalog
+from sothis_bot.services.mycard_archive import sorting
+from sothis_bot.services.mycard_archive.presentation import deck_url
+from sothis_bot.services.mycard_archive.presentation import deck_links
+from sothis_bot.services.mycard_archive.library import DeckVersion
+from sothis_bot.services.mycard_archive.replay import Deck
+from sothis_bot.services.mycard_archive.store import ArchiveStore
 from scripts.card_catalog import catalog as cat
 from test_card_catalog import card
 from test_mycard_archive import decode_ourygo, replay

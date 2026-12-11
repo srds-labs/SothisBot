@@ -5,11 +5,11 @@ import subprocess
 import sys
 import tempfile
 
-from hikari_bot.qq_official.source_publisher import Publisher
+from sothis_bot.qq_official.source_publisher import Publisher
 
 
 def restart():
-    subprocess.run(['systemctl', '--user', 'restart', 'srbs.service', 'hikari-output-editor.service'], check=True)
+    subprocess.run(['systemctl', '--user', 'restart', 'sothis-qq.service', 'sothis-output-editor.service'], check=True)
 
 
 def publish(base):

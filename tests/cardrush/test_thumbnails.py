@@ -3,7 +3,7 @@ from io import BytesIO
 import pytest
 from PIL import Image, UnidentifiedImageError
 
-from hikari_bot.features.cardrush.reporting.thumbnails import (
+from sothis_bot.features.cardrush.reporting.thumbnails import (
     write_card_thumbnail,
 )
 

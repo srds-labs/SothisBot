@@ -1,0 +1,17 @@
+[Unit]
+Description=Sothis Bot command wording editor
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/sothis-qq/current
+ExecStart=%h/sothis-qq/envs/20261116-c512e80/bin/python -I -B -u %h/sothis-qq/current/run_output_editor.py
+Environment=SOTHIS_EDITOR_PASSWORD_FILE=%h/.local/share/sothis-mycard/admin-password.json
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

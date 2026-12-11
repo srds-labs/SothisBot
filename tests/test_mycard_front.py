@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from hikari_bot.services.mycard_archive.queries import Leaderboard
-from hikari_bot.services.mycard_archive.front_stats import FrontStats
-from hikari_bot.services.mycard_archive.store import ArchiveStore
+from sothis_bot.services.mycard_archive.queries import Leaderboard
+from sothis_bot.services.mycard_archive.front_stats import FrontStats
+from sothis_bot.services.mycard_archive.store import ArchiveStore
 from test_mycard_decks import record
 from test_mycard_archive import decode_ourygo
 
@@ -29,7 +29,7 @@ def fake_catalog(by_id):
 
 @pytest.fixture
 def web(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location('mc_front_test', Path('hikari_bot/plugins/web/routes/mycard.py'))
+    spec = importlib.util.spec_from_file_location('mc_front_test', Path('sothis_bot/plugins/web/routes/mycard.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'settings', SimpleNamespace(mycard_archive_dir=tmp_path))
@@ -137,9 +137,9 @@ def test_hidden_home_art_keeps_series_statistics_and_images(web):
     assert stats['players'][0]['deck']['categories'] == front['deck']['categories']
 
 def test_special_labels_are_title_suffixes_not_a_changed_classification():
-    from hikari_bot.services.mycard_archive.queries import deck_title
-    from hikari_bot.services.mycard_archive.replay import Deck
-    from hikari_bot.services.mycard_archive.presentation import classify
+    from sothis_bot.services.mycard_archive.queries import deck_title
+    from sothis_bot.services.mycard_archive.replay import Deck
+    from sothis_bot.services.mycard_archive.presentation import classify
 
     rules = [{'label': 'FTK', 'cards': [12]}, {'label': '正常主轴', 'cards': [11]}]
     deck = Deck('测试', (11,) * 40 + (12,) * 20, (), ())
@@ -252,7 +252,7 @@ def test_series_counts_current_deck_once_and_excludes_outside_top100(web):
 
 
 def test_series_sorted_by_count_and_players_by_official_rank(web,monkeypatch):
-    from hikari_bot.services.mycard_archive.replay import Deck
+    from sothis_bot.services.mycard_archive.replay import Deck
     module,client,root = web
     versions = {
         '甲':SimpleNamespace(deck=Deck('甲',(1,1,2),(),()),updated_at=200),

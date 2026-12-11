@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from hikari_bot.services.card_text import format_card_effect
-from hikari_bot.qq_official.commands import reply_for
-from hikari_bot.qq_official.delivery import ReplyPager, TEXT_CHARS, CONTINUE_HINT
+from sothis_bot.services.card_text import format_card_effect
+from sothis_bot.qq_official.commands import reply_for
+from sothis_bot.qq_official.delivery import ReplyPager, TEXT_CHARS, CONTINUE_HINT
 from nonebot.adapters.qq import Bot
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreateEvent
 
@@ -32,7 +32,7 @@ def event(kind="c2c", *, identity="synthetic-user", message_id="synthetic-1", ag
 
 def old_handler(matcher_name, info):
     # Compile only the actual handler body, without importing the old plugin and its jobs.
-    tree = ast.parse((ROOT / "hikari_bot/plugins/ygocard_query.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / "sothis_bot/plugins/ygocard_query.py").read_text(encoding="utf-8"))
     node = next(node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
                 and any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
                         and isinstance(d.func.value, ast.Name) and d.func.value.id == matcher_name
@@ -56,7 +56,7 @@ class FormatParityTests(unittest.IsolatedAsyncioTestCase):
         service.get_card_info.assert_awaited_once_with("synthetic query")
         catalog = Mock()
         catalog.search.return_value = info
-        from hikari_bot.qq_official.output_templates import default, draft
+        from sothis_bot.qq_official.output_templates import default, draft
         spec = default('effect.card')
         spec.update(template='{body}', mode='text')
         with draft('effect.card', spec):

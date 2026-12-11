@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from hikari_bot.services.mycard_archive.ranking import RankFilter
-from hikari_bot.services.mycard_archive.runtime import ArchiveRuntime, RoomTask
-from hikari_bot.services.mycard_archive.scheduling import PrioritySlots
+from sothis_bot.services.mycard_archive.ranking import RankFilter
+from sothis_bot.services.mycard_archive.runtime import ArchiveRuntime, RoomTask
+from sothis_bot.services.mycard_archive.scheduling import PrioritySlots
 
 
 async def ignore(*args):
@@ -26,7 +26,7 @@ def test_priority_score_matrix(tmp_path, monkeypatch, rank, multiplier, side, ag
         async def fetch(name): return rank
         runtime = ArchiveRuntime(tmp_path, tmp_path/'creds', set(), ignore,
                                  rank_filter=RankFilter(fetch_rank=fetch))
-        monkeypatch.setattr('hikari_bot.services.mycard_archive.runtime.time.time', lambda: 1000000)
+        monkeypatch.setattr('sothis_bot.services.mycard_archive.runtime.time.time', lambda: 1000000)
         runtime.store.library.latest_many = lambda names: {} if side is None else {
             name: SimpleNamespace(deck=SimpleNamespace(side=[1]*side), updated_at=1000000-age)
             for name in names}

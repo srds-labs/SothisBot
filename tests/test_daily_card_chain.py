@@ -3,12 +3,12 @@ import asyncio
 import hashlib
 from unittest.mock import AsyncMock, Mock
 
-from hikari_bot.services.daily_cards import DailyCards
+from sothis_bot.services.daily_cards import DailyCards
 from test_qq_migration import request
 
 
 def test_unbound_command_uses_chain_and_reuses_result():
-    from hikari_bot.qq_official.business import Queries
+    from sothis_bot.qq_official.business import Queries
     catalog = Mock(random_id=Mock(side_effect=[11, 22]))
     image = AsyncMock(side_effect=[None, b'image', b'image'])
     state = Mock()

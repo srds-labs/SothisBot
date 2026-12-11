@@ -3,7 +3,7 @@ import asyncio
 from unittest.mock import AsyncMock
 import pytest
 from bilibili_api import search
-from hikari_bot.services.bilibili_search import search_title
+from sothis_bot.services.bilibili_search import search_title
 from test_bilibili_author_fallback import TITLE,OWNER,UID,TARGET,RELATED,archive
 
 

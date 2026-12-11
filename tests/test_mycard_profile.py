@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from PIL import Image
 import pytest
 
-from hikari_bot.services.mycard_archive.profile import profile_payload, profile_ydk
-from hikari_bot.services.mycard_archive.full_image import fetch_card_image, normalize_image, CHINESE, ENGLISH
+from sothis_bot.services.mycard_archive.profile import profile_payload, profile_ydk
+from sothis_bot.services.mycard_archive.full_image import fetch_card_image, normalize_image, CHINESE, ENGLISH
 
 
 def test_repeated_cards_missing_catalog_and_large_side_are_not_dropped():
@@ -93,7 +93,7 @@ def assets():
 @pytest.fixture
 def images(monkeypatch, tmp_path):
     from collections import OrderedDict
-    from hikari_bot.services.mycard_archive import full_image
+    from sothis_bot.services.mycard_archive import full_image
     for name in ('_cache', '_disk_cache', '_image_tasks', '_chinese_tasks', '_retry_tasks'):
         monkeypatch.setattr(full_image, name, OrderedDict())
     monkeypatch.setattr(full_image, 'IMAGE_DIR', tmp_path / 'pics')
@@ -226,7 +226,7 @@ def test_confirmed_canonical_chinese_precedes_english():
 
 @pytest.mark.parametrize('code,temporary', [(90726122, 100274004), (54331123, 100274003)])
 def test_migrated_card_uses_registered_pre_release_when_official_images_missing(monkeypatch, code, temporary):
-    from hikari_bot.services.mycard_archive import full_image
+    from sothis_bot.services.mycard_archive import full_image
     calls = []
     async def unresolved(*args): return None
     monkeypatch.setattr(full_image, 'resolved_image_id', unresolved, raising=False)

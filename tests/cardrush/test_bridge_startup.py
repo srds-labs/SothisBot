@@ -74,7 +74,7 @@ function advance(target){for(;;){let first=[...timers].filter(([id,t])=>t.time<=
  await context.rpc.exports.init();let result;
  const pending=context.rpc.exports.query('globalThis.__codexJhsFastProbe={status:"pending"};JSON.stringify({status:"started"})').then(r=>result=r);
  advance(9000);await Promise.resolve();assert.equal(result,undefined,'a slow response was misclassified as timeout');
- const key=Object.keys(page).find(k=>k.startsWith('__hikariJhs'));page[key]={status:'done',price:123};
+ const key=Object.keys(page).find(k=>k.startsWith('__sothisJhs'));page[key]={status:'done',price:123};
  advance(9200);await pending;assert.equal(result.status,'done');assert.equal(result.price,123);
  const stalled=context.rpc.exports.query('globalThis.__codexJhsFastProbe={status:"pending"};JSON.stringify({status:"started"})');
  advance(now+21000);assert.equal((await stalled).stage,'waiting_price');

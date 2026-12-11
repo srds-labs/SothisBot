@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageDraw
 
-from hikari_bot.services import ygocard, ygodeck
+from sothis_bot.services import ygocard, ygodeck
 
 
 CDN = 'https://cdncf.moecube.com/ygopro-super-pre/data/pics/'
@@ -98,7 +98,7 @@ def test_primary_success_does_not_contact_cdn(monkeypatch, tmp_path, artwork):
 
 @pytest.mark.parametrize('artwork', [True, False])
 def test_blank_images_and_unknown_placeholders_fall_back(monkeypatch, tmp_path, artwork):
-    from hikari_bot.services.card_image_cache import _UNKNOWN
+    from sothis_bot.services.card_image_cache import _UNKNOWN
     images = [Image.new('RGB', (400, 580), 'white'), Image.frombytes('RGB', (8, 8), _UNKNOWN)]
     for image in images:
         buffer = BytesIO()

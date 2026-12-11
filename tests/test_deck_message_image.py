@@ -6,8 +6,8 @@ import threading
 import pytest
 from PIL import Image
 
-from hikari_bot.services import deck_png
-from hikari_bot.services.deck_message_image import encode_deck_message_image, encode_deck_message_base64
+from sothis_bot.services import deck_png
+from sothis_bot.services.deck_message_image import encode_deck_message_image, encode_deck_message_base64
 
 
 def test_qq_uses_fixed_63_percent_jpeg_and_website_keeps_original_png():
@@ -65,7 +65,7 @@ def test_cancelled_encoding_closes_image_after_worker_finishes():
 
 def test_disabled_local_chat_is_not_discovered():
     from nonebot.plugin.manager import PluginManager
-    modules = set(PluginManager(search_path=['hikari_bot/plugins']).controlled_modules.values())
-    assert 'hikari_bot.plugins.local_llm_chat' not in modules
-    assert 'hikari_bot.plugins._local_llm_chat' not in modules
-    assert 'hikari_bot.plugins.local_llm_admin' in modules
+    modules = set(PluginManager(search_path=['sothis_bot/plugins']).controlled_modules.values())
+    assert 'sothis_bot.plugins.local_llm_chat' not in modules
+    assert 'sothis_bot.plugins._local_llm_chat' not in modules
+    assert 'sothis_bot.plugins.local_llm_admin' in modules

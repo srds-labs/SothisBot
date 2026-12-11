@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 import requests
 
-from hikari_bot.features.cardrush.client import CardrushClient
-from hikari_bot.features.cardrush.health import check_connection
+from sothis_bot.features.cardrush.client import CardrushClient
+from sothis_bot.features.cardrush.health import check_connection
 
 
 @pytest.mark.parametrize("outcome,expected", [
@@ -52,7 +52,7 @@ def test_connection_uses_actual_client_configuration(monkeypatch, outcome, expec
 ])
 def test_startup_runs_once_and_manual_check_remains_available(result, should_notify):
     # 隔离加载真实处理函数，避免导入插件时启动无关定时任务和数据库。
-    tree = ast.parse(Path("hikari_bot/plugins/monitors/cardrush.py").read_text(encoding="utf-8"))
+    tree = ast.parse(Path("sothis_bot/plugins/monitors/cardrush.py").read_text(encoding="utf-8"))
     functions = [node for node in tree.body if isinstance(node, ast.AsyncFunctionDef)
                  and node.name in {"_startup_price_check", "_manual_connection_check"}]
     for node in functions:

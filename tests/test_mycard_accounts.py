@@ -4,10 +4,10 @@ from collections import Counter
 
 import pytest
 
-from hikari_bot.core.config import ConfigurationError, _mycard_credential_files
-from hikari_bot.services.mycard_archive.accounts import AccountPool
-from hikari_bot.services.mycard_archive.runtime import ArchiveRuntime
-from hikari_bot.services.mycard_archive.spectator import CredentialError, Credentials
+from sothis_bot.core.config import ConfigurationError, _mycard_credential_files
+from sothis_bot.services.mycard_archive.accounts import AccountPool
+from sothis_bot.services.mycard_archive.runtime import ArchiveRuntime
+from sothis_bot.services.mycard_archive.spectator import CredentialError, Credentials
 from test_mycard_scheduling import ignore, until
 
 

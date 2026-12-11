@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
 
-project_dir="${HIKARI_BOT_DIR:-$HOME/hikari-bot}"
+project_dir="${SOTHIS_BOT_DIR:-$HOME/sothis-bot}"
 
 cd "$project_dir"
 previous_revision="$(git rev-parse HEAD)"
@@ -21,4 +21,4 @@ if systemctl cat jihuanshe-bridge.service >/dev/null 2>&1; then
         sudo systemctl restart jihuanshe-bridge.service
     fi
 fi
-sudo systemctl restart bot.service
+sudo systemctl restart sothis-bot.service

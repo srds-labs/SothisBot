@@ -4,14 +4,14 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.features.card_prices.models import CardVersion
-from hikari_bot.qq_official.card_actions import CardActions, card_message, command_button, output_message
-from hikari_bot.qq_official.callbacks import CallbackController
-from hikari_bot.qq_official.commands import parse_command
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.qq_official.output_templates import present
-from hikari_bot.qq_official.prices import PriceQueries
+from sothis_bot.features.card_prices.models import CardVersion
+from sothis_bot.qq_official.card_actions import CardActions, card_message, command_button, output_message
+from sothis_bot.qq_official.callbacks import CallbackController
+from sothis_bot.qq_official.commands import parse_command
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.qq_official.output_templates import present
+from sothis_bot.qq_official.prices import PriceQueries
 from test_qq_alias_choices import CONFIG, click, messages, source
 from test_qq_art_markdown import gallery_transport, picture
 from test_qq_preview import INFO, NOW
@@ -71,7 +71,7 @@ def test_shared_button_still_belongs_to_original_group_and_message(problem):
         if problem == 'other-group': event.group_openid = 'other-group'
         if problem == 'message': event.data.resolved.message_id = 'wrong'
         if problem == 'expired': clock[0] = 601
-        if problem == 'tampered': event.data.resolved.button_data = 'srbs:wrong'
+        if problem == 'tampered': event.data.resolved.button_data = 'sothis-qq:wrong'
         await controller.handle(NamedFileBot(client),event)
         if controller.tasks: await asyncio.gather(*controller.tasks)
         processor.assert_not_awaited()

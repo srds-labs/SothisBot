@@ -9,9 +9,9 @@ import sys
 
 import pytest
 
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.events import request_from_event
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.events import request_from_event
+from sothis_bot.services.platform import Result
 
 
 URL = 'https://www.bilibili.com/video/BV1xx411c7mD?p=2'
@@ -25,11 +25,11 @@ def shared_event(kind='group', **extra):
                 ark_data=dict(ark_type='miniapp', fields=dict(tag='哔哩哔哩', jump_url=URL)))
     data.update(extra)
     from nonebot.adapters.qq.models import Dispatch
-    from hikari_bot.qq_official.gateway import SrbsQQAdapter
+    from sothis_bot.qq_official.gateway import SothisQQAdapter
     payload = Dispatch.model_validate(dict(op=0, s=1,
         t={'group': 'GROUP_MESSAGE_CREATE', 'group_at': 'GROUP_AT_MESSAGE_CREATE',
            'c2c': 'C2C_MESSAGE_CREATE'}[kind], d=data))
-    return SrbsQQAdapter.payload_to_event(payload)
+    return SothisQQAdapter.payload_to_event(payload)
 
 
 @pytest.mark.parametrize('kind', ['group', 'group_at', 'c2c'])
@@ -66,7 +66,7 @@ def test_card_without_usable_url_explains_copy_link_and_never_searches_title(url
 
 
 def test_plain_text_unrelated_cards_quotes_and_limits_are_unchanged():
-    from hikari_bot.qq_official.shared_video import shared_video
+    from sothis_bot.qq_official.shared_video import shared_video
     assert shared_video(dict(content=URL, message_type=0)) is None
     assert shared_video(dict(content='ping', message_type=101, ark_data={}, msg_elements=[dict(content=URL)])) is None
     assert shared_video(dict(message_type=3, ark_data=dict(fields=dict(tag='其他应用', preview=URL)))) is None
@@ -83,7 +83,7 @@ def test_official_flattened_forward_example_and_forged_extra_field():
     event = shared_event(message_type=102, ark_data=None, content='',
                          msg_elements=[dict(content='=== 消息 1 ===\n' + URL)])
     assert request_from_event(SimpleNamespace(self_id='app'), event).shared_video == URL
-    event = shared_event(message_type=0, ark_data=None, content='ping', _hikari_shared_video=URL)
+    event = shared_event(message_type=0, ark_data=None, content='ping', _sothis_shared_video=URL)
     assert request_from_event(SimpleNamespace(self_id='app'), event).shared_video is None
 
 
@@ -105,7 +105,7 @@ def test_legacy_parser_card_fields_reach_same_downloader(section, key, container
 
 
 def test_legacy_card_invalid_json_and_unrelated_link_do_not_guess():
-    from hikari_bot.qq_official.shared_video import legacy_video
+    from sothis_bot.qq_official.shared_video import legacy_video
     for raw in ('{bad', '[' * 1200, 'x' * 16001,
                 json.dumps({'meta': {'detail_1': {'qqdocurl': 'https://evil.invalid/'}}})):
         assert legacy_video({'raw': raw}) is None
@@ -113,7 +113,7 @@ def test_legacy_card_invalid_json_and_unrelated_link_do_not_guess():
 
 
 def test_probe_is_opt_in_bounded_and_never_records_payload_values(tmp_path, monkeypatch, capsys):
-    from hikari_bot.qq_official import share_probe
+    from sothis_bot.qq_official import share_probe
     marker = tmp_path / 'until'
     monkeypatch.setattr(share_probe, 'MARKER', marker)
     monkeypatch.setattr(share_probe, '_samples', 0)
@@ -129,7 +129,7 @@ def test_probe_is_opt_in_bounded_and_never_records_payload_values(tmp_path, monk
     for _ in range(5):
         share_probe.capture_missing_card(event)
     output = capsys.readouterr().out
-    assert output.count('SRBS_SHARE_SHAPE') == 3
+    assert output.count('SOTHIS_QQ_SHARE_SHAPE') == 3
     assert 'private' not in output and URL not in output and 'BV1' not in output
     assert 'qqdocurl' in output and '"video_url": true' in output
     result = share_probe.shape({'ark_data': {'fields': {'unknown-key': URL,
@@ -159,10 +159,10 @@ import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
 from unittest.mock import AsyncMock
 from types import SimpleNamespace
-from hikari_bot.qq_official.plugin import register
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.plugin import register
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.services.platform import Result
 from test_official_shared_video import shared_event, URL
 from test_history_markdown import transport
 from test_qq_alias_choices import messages

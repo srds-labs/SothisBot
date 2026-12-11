@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 import pytest
 from yarl import URL
 
-from hikari_bot.services.mycard_archive import registration
-from hikari_bot.services.mycard_archive.runtime import ArchiveRuntime
-from hikari_bot.services.mycard_archive.spectator import Credentials
+from sothis_bot.services.mycard_archive import registration
+from sothis_bot.services.mycard_archive.runtime import ArchiveRuntime
+from sothis_bot.services.mycard_archive.spectator import Credentials
 from test_mycard_scheduling import ignore
 
 

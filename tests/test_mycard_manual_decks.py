@@ -5,10 +5,10 @@ from unittest.mock import patch
 
 import pytest
 
-from hikari_bot.services.mycard_archive.library import DeckLibrary
-from hikari_bot.services.mycard_archive.manual_decks import ManualDecks, StaleManualDecks, parse_link
-from hikari_bot.services.mycard_archive.presentation import deck_url
-from hikari_bot.services.mycard_archive.replay import Deck
+from sothis_bot.services.mycard_archive.library import DeckLibrary
+from sothis_bot.services.mycard_archive.manual_decks import ManualDecks, StaleManualDecks, parse_link
+from sothis_bot.services.mycard_archive.presentation import deck_url
+from sothis_bot.services.mycard_archive.replay import Deck
 
 
 LEGACY_LINK = ('http://deck.ourygo.top/ydk/show.html?ygotype=deck&v=0&'
@@ -87,7 +87,7 @@ def test_link_roundtrip_and_invalid_payloads():
 
 def test_binding_update_conflict_and_failed_save_preserve_file(manual):
     _, old_revision = manual.read()
-    with patch('hikari_bot.services.mycard_archive.manual_decks.time.time', return_value=100):
+    with patch('sothis_bot.services.mycard_archive.manual_decks.time.time', return_value=100):
         entry = save(manual)
     original = manual.path.read_bytes()
     with pytest.raises(StaleManualDecks):
@@ -116,7 +116,7 @@ def test_manual_current_deck_does_not_modify_match_history(manual, tmp_path):
                    ('real-match', '我的账号', json.dumps([500]), '[]', '[]', 50, 5000))
     library = DeckLibrary(db_path)
     before = db_path.read_bytes()
-    with patch('hikari_bot.services.mycard_archive.manual_decks.time.time', return_value=100):
+    with patch('sothis_bot.services.mycard_archive.manual_decks.time.time', return_value=100):
         entry = save(manual)
     # 旧对局即使延迟归档，也不覆盖较新的手动上传。
     assert library.latest('我的账号').deck.main == tuple(range(1, 41))
@@ -137,7 +137,7 @@ def test_manual_current_deck_does_not_modify_match_history(manual, tmp_path):
 def test_failed_atomic_write_preserves_current_record(manual):
     save(manual)
     before = manual.path.read_bytes()
-    with patch('hikari_bot.services.mycard_archive.manual_decks.atomic_write', side_effect=OSError):
+    with patch('sothis_bot.services.mycard_archive.manual_decks.atomic_write', side_effect=OSError):
         with pytest.raises(OSError):
             save(manual, '另一个账号')
     assert manual.path.read_bytes() == before

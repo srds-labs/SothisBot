@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from PIL import Image, ImageDraw
 import pytest
 
-from hikari_bot.services import ygocard, card_media
-from hikari_bot.services.card_image_cache import write_card_image
+from sothis_bot.services import ygocard, card_media
+from sothis_bot.services.card_image_cache import write_card_image
 
 
 def face(color):
@@ -62,7 +62,7 @@ def test_official_full_card_prefers_shared_chinese_over_cached_fallback(policy_c
 
 
 def test_deck_renderer_preserves_deck_ids_but_uses_selected_image(policy_cache):
-    from hikari_bot.services.ygodeck import batch_get_images
+    from sothis_bot.services.ygodeck import batch_get_images
     _, _, images = policy_cache
     result = asyncio.run(batch_get_images(['100268010', '99522650', '100268010'], size=(200, 290)))
     assert len(result) == 3
@@ -72,7 +72,7 @@ def test_deck_renderer_preserves_deck_ids_but_uses_selected_image(policy_cache):
 
 
 def test_background_cache_ignores_wrong_old_id_and_recognizes_selected_full_image(policy_cache):
-    from hikari_bot.services.mycard_archive.image_cache import CardImageCache
+    from sothis_bot.services.mycard_archive.image_cache import CardImageCache
     root, catalog, _ = policy_cache
     catalog.cards_by_id = lambda codes: {code: catalog.by_id(code) for code in codes}
     path = root / 'library.sqlite3'; path.touch()

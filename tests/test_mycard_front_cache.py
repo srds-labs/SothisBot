@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from hikari_bot.services.mycard_archive.front_stats import FrontStats
-from hikari_bot.services.mycard_history import history_summary, month_start_point, month_trend
+from sothis_bot.services.mycard_archive.front_stats import FrontStats
+from sothis_bot.services.mycard_history import history_summary, month_start_point, month_trend
 
 NOW = datetime(2026, 10, 15, tzinfo=timezone.utc).timestamp()
 
@@ -181,7 +181,7 @@ def test_retry_delay_is_capped_and_cancellable(monkeypatch):
     delays=[]
     async def sleep(delay): delays.append(delay)
     monkeypatch.setattr(asyncio,'sleep',sleep)
-    monkeypatch.setattr('hikari_bot.services.mycard_archive.front_stats.random.uniform',lambda *_:1.2)
+    monkeypatch.setattr('sothis_bot.services.mycard_archive.front_stats.random.uniform',lambda *_:1.2)
     async def run():
         cache=FrontStats()
         await cache._backoff(5);await cache._backoff(300)
@@ -298,7 +298,7 @@ def test_ozxdno_reset_crossing_match_does_not_enter_october_trend():
     assert [p['score'] for p in result['trend']] == [1000,1025.07623620852]
     assert result['trend'][0]['time'] == datetime(2026,9,30,16,tzinfo=timezone.utc).timestamp()
     assert result['month_games'] == 1
-    from hikari_bot.services.mycard import is_specific_month
+    from sothis_bot.services.mycard import is_specific_month
     assert not is_specific_month(cross,10,2026)
     assert is_specific_month(cross,9,2026)
     assert is_specific_month(october,10,2026)
@@ -312,7 +312,7 @@ def test_ozxdno_reset_crossing_match_does_not_enter_october_trend():
     ('2026-10-01T00:00:00+08:00','2026-10-01T00:10:00+08:00',2026,10,True),
 ])
 def test_bot_history_query_uses_beijing_start_month(monkeypatch,start,end,year,month,expected):
-    from hikari_bot.services import mycard
+    from sothis_bot.services import mycard
     row=match('ozxdno',start=start,end=end)
     async def fetch(player): return [row]
     monkeypatch.setattr(mycard,'fetch_player_history',fetch)
@@ -344,7 +344,7 @@ def test_unknown_nonquarter_reset_does_not_invent_1000(previous):
 
 
 def test_previous_month_score_reads_snapshot_not_crossing_match_or_correction(monkeypatch):
-    from hikari_bot.services import mycard
+    from sothis_bot.services import mycard
     calls=[]
     async def get(path,params,**kwargs):
         calls.append((path,params))
@@ -359,7 +359,7 @@ def test_previous_month_score_reads_snapshot_not_crossing_match_or_correction(mo
 @pytest.mark.parametrize('response', [None,'', {'username':'wrong','season':'2026-10','pt':1400},
     {'username':'0','season':'2026-09','pt':1400},{'username':'0','season':'2026-10','pt':None}])
 def test_invalid_previous_snapshot_is_retryable(monkeypatch,response):
-    from hikari_bot.services import mycard
+    from sothis_bot.services import mycard
     async def get(path,params,**kwargs): return response
     monkeypatch.setattr(mycard,'_api_get',get)
     with pytest.raises(ValueError): asyncio.run(mycard.fetch_previous_month_score('0',2026,11))
@@ -399,7 +399,7 @@ def test_nonquarter_snapshot_failure_keeps_old_trend_and_retries(tmp_path):
     {'username':'Kochiyaol','season':'2026-10','rank':0,'pt':None},
 ])
 def test_missing_previous_month_snapshot_starts_at_1000(monkeypatch,response):
-    from hikari_bot.services import mycard
+    from sothis_bot.services import mycard
     async def get(path,params,**kwargs):
         assert kwargs == {'missing_as_empty':True}
         return response
@@ -416,7 +416,7 @@ def test_missing_previous_month_snapshot_starts_at_1000(monkeypatch,response):
     (200,{'rank':1,'pt':1500}, {'rank':1,'pt':1500}),
 ])
 def test_snapshot_api_only_treats_explicit_absence_as_empty(monkeypatch,status,payload,expected):
-    from hikari_bot.services import mycard
+    from sothis_bot.services import mycard
     class Response:
         async def __aenter__(self): return self
         async def __aexit__(self,*args): return None
@@ -439,7 +439,7 @@ def test_snapshot_api_only_treats_explicit_absence_as_empty(monkeypatch,status,p
 
 def test_empty_non_json_snapshot_allows_new_player_monthly_trend(monkeypatch):
     """实际官方行为：200 空 body，无 Content-Type；不应先调用 json()。"""
-    from hikari_bot.services import mycard
+    from sothis_bot.services import mycard
     class Response:
         status = 200
         async def __aenter__(self): return self

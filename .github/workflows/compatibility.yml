@@ -20,7 +20,7 @@ jobs:
       - name: Prepare isolated configuration
         run: |
           touch "$RUNNER_TEMP/sothis-test.env"
-          echo "HIKARI_ENV_FILE=$RUNNER_TEMP/sothis-test.env" >> "$GITHUB_ENV"
+          echo "SOTHIS_ENV_FILE=$RUNNER_TEMP/sothis-test.env" >> "$GITHUB_ENV"
       - name: Verify locked dependencies and persistence
         run: |
           uv lock --check

@@ -1,7 +1,7 @@
 import sqlite3
 
-from hikari_bot.features.cardrush.models import PriceRecord
-from hikari_bot.features.cardrush.repository import PriceRepository
+from sothis_bot.features.cardrush.models import PriceRecord
+from sothis_bot.features.cardrush.repository import PriceRepository
 
 
 def record(product_id: int, price: int, updated_at: str) -> PriceRecord:

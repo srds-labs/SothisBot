@@ -4,10 +4,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from hikari_bot.services.bilibili_search import exact_videos, search_title
-from hikari_bot.services.platform import Result
-from hikari_bot.qq_official.events import request_from_event
-from hikari_bot.qq_official.business import Queries
+from sothis_bot.services.bilibili_search import exact_videos, search_title
+from sothis_bot.services.platform import Result
+from sothis_bot.qq_official.events import request_from_event
+from sothis_bot.qq_official.business import Queries
 from test_official_shared_video import shared_event
 
 BV = 'BV1xx411c7mD'
@@ -76,19 +76,19 @@ def test_bv_is_not_guessed_from_cover_or_caption(field):
 
 
 def test_author_does_not_fall_back_to_sender_or_another_forwarded_card():
-    from hikari_bot.qq_official.shared_video import shared_author
+    from sothis_bot.qq_official.shared_video import shared_author
     event = dict(message_type=102, author={'name':'sender'}, msg_elements=[
         dict(ark_data={'fields':{'source':'哔哩哔哩','title':'first'}}),
         dict(ark_data={'fields':{'source':'哔哩哔哩','title':'second','author':'second-up'}})])
     assert shared_author(event) == ''
     unrelated = shared_event(ark_data={'fields':{'source':'其他应用','bvid':BV,'author':'not-up'}},
-                            _hikari_shared_video_author='forged')
+                            _sothis_shared_video_author='forged')
     req = request_from_event(SimpleNamespace(self_id='app'), unrelated)
     assert req.shared_video is None and req.shared_video_author == ''
 
 
 def test_same_author_same_title_keeps_all_candidates_and_rejects_other_owner(tmp_path):
-    from hikari_bot.services.link_parser import load_result
+    from sothis_bot.services.link_parser import load_result
     import json
     candidates = [dict(bvid=BV,title='标题',author='作者'),
                   dict(bvid='BV1Cu4x6jEdA',title='标题',author='作者')]

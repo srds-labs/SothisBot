@@ -9,14 +9,14 @@ import pytest
 from nonebot.adapters.onebot.v11 import Message
 from nonebot.exception import FinishedException, RejectedException
 
-from hikari_bot.features.card_prices.client import JhsClient, JhsUnavailable
-from hikari_bot.features.card_prices.models import CardVersion, JhsPrice
-from hikari_bot.features.card_prices.service import (
+from sothis_bot.features.card_prices.client import JhsClient, JhsUnavailable
+from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
+from sothis_bot.features.card_prices.service import (
     Comparison, ComparisonService, format_comparison, group_rarities,
 )
-from hikari_bot.features.cardrush.models import PriceRecord
-from hikari_bot.features.cardrush.repository import PriceRepository
-from hikari_bot.features.cardrush.service import CardrushService
+from sothis_bot.features.cardrush.models import PriceRecord
+from sothis_bot.features.cardrush.repository import PriceRepository
+from sothis_bot.features.cardrush.service import CardrushService
 
 
 def test_exact_edition_and_rarity_matching_with_real_database(tmp_path):
@@ -102,7 +102,7 @@ def test_request_preserves_japanese_original_and_never_uses_login_token(monkeypa
 
 @pytest.mark.parametrize('japanese', [False, True])
 def test_interaction_select_cancel_invalid_and_separate_state(monkeypatch, japanese):
-    path = Path('hikari_bot/plugins/monitors/cardrush_query.py')
+    path = Path('sothis_bot/plugins/monitors/cardrush_query.py')
     spec = importlib.util.spec_from_file_location('price_query_test_adapter', path)
     adapter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adapter)

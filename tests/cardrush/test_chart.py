@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
-from hikari_bot.features.cardrush.models import PricePoint
-from hikari_bot.features.cardrush.reporting.chart import _chart_points
+from sothis_bot.features.cardrush.models import PricePoint
+from sothis_bot.features.cardrush.reporting.chart import _chart_points
 
 
 def test_chart_extends_last_price_to_current_time():

@@ -12,10 +12,10 @@ sys.path.insert(0, 'tests')
 import nonebot
 nonebot.logger.remove()
 nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.services.platform import Media, Result
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.services.platform import Media, Result
 from test_qq_migration import bot, event
 
 async def run():

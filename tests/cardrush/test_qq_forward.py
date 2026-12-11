@@ -7,7 +7,7 @@ import pytest
 from nonebot.adapters.onebot.v11 import ActionFailed
 
 module_path = Path(
-    "hikari_bot/plugins/monitors/cardrush_forward.py"
+    "sothis_bot/plugins/monitors/cardrush_forward.py"
 )
 
 

@@ -9,14 +9,14 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from hikari_bot.services.mycard_archive.presentation import (
+from sothis_bot.services.mycard_archive.presentation import (
     build_messages, classify, consolidated_decks, deck_url, read_rules,
 )
-from hikari_bot.services.mycard_archive.replay import Deck, parse_replay
-from hikari_bot.services.mycard_archive.runtime import ArchiveRuntime
-from hikari_bot.services.mycard_archive.spectator import Credentials, CredentialError, join_packets, watch
-from hikari_bot.services.mycard_archive.store import ArchiveStore
-from hikari_bot.services.mycard_archive.ranking import RankFilter
+from sothis_bot.services.mycard_archive.replay import Deck, parse_replay
+from sothis_bot.services.mycard_archive.runtime import ArchiveRuntime
+from sothis_bot.services.mycard_archive.spectator import Credentials, CredentialError, join_packets, watch
+from sothis_bot.services.mycard_archive.store import ArchiveStore
+from sothis_bot.services.mycard_archive.ranking import RankFilter
 
 
 def replay(main_a=(123, 123), main_b=(789,), extra=(456,), timestamp=100, *, compressed=True, extended=True):
@@ -412,7 +412,7 @@ def test_outside_top500_joins_when_idle_without_notifications(tmp_path):
 
 def test_failed_handshakes_share_cooldown_and_only_one_recovery_probe(tmp_path):
     async def run():
-        from hikari_bot.services.mycard_archive.admission import JoinGate
+        from sothis_bot.services.mycard_archive.admission import JoinGate
         calls = []
         third, probing, release_probe = asyncio.Event(), asyncio.Event(), asyncio.Event()
         registered = asyncio.Event()
@@ -463,7 +463,7 @@ def test_failed_handshakes_share_cooldown_and_only_one_recovery_probe(tmp_path):
 @pytest.mark.parametrize('accept', [False, True])
 def test_handshake_deadline_does_not_limit_accepted_match(accept):
     async def run():
-        from hikari_bot.services.mycard_archive.spectator import HandshakeTimeoutError
+        from sothis_bot.services.mycard_archive.spectator import HandshakeTimeoutError
         async def server(reader, writer):
             try:
                 await reader.readexactly(94)
@@ -496,7 +496,7 @@ def test_handshake_deadline_does_not_limit_accepted_match(accept):
 
 def test_join_gate_releases_cancelled_waiters_and_rooms_ending_in_cooldown():
     async def run():
-        from hikari_bot.services.mycard_archive.admission import JoinGate
+        from sothis_bot.services.mycard_archive.admission import JoinGate
         gate = JoinGate(interval=0, cooldown=60)
         async with gate.attempt(asyncio.Event()) as accepted:
             async def queued(ended):

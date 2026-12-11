@@ -2,10 +2,10 @@ import asyncio
 import threading
 from types import SimpleNamespace
 
-from hikari_bot.services.mycard_archive.ranking import RankFilter
-from hikari_bot.services.mycard_archive.runtime import ArchiveRuntime, RoomTask
-from hikari_bot.services.mycard_archive.scheduling import PrioritySlots
-from hikari_bot.services.mycard_archive.store import ArchiveStore
+from sothis_bot.services.mycard_archive.ranking import RankFilter
+from sothis_bot.services.mycard_archive.runtime import ArchiveRuntime, RoomTask
+from sothis_bot.services.mycard_archive.scheduling import PrioritySlots
+from sothis_bot.services.mycard_archive.store import ArchiveStore
 from test_mycard_archive import replay
 from test_mycard_scheduling import ignore, until
 

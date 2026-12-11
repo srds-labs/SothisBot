@@ -11,7 +11,7 @@ from pathlib import Path
 class BridgeDeploymentTest(unittest.TestCase):
     def check_deployment(self, changed_path, active=True):
         script = (Path(__file__).resolve().parents[1] / 'update.sh').read_text()
-        with tempfile.TemporaryDirectory(prefix='hikari-deploy-test-') as folder:
+        with tempfile.TemporaryDirectory(prefix='sothis-deploy-test-') as folder:
             root = Path(folder)
             source, checkout, commands = root / 'source', root / 'checkout', root / 'commands'
             source.mkdir(); commands.mkdir()
@@ -34,14 +34,14 @@ class BridgeDeploymentTest(unittest.TestCase):
                 'systemctl': '#!/bin/sh\nif [ "$1" = is-active ]; then exit "$TEST_INACTIVE"; fi\nexit 0\n',
             }.items():
                 path = commands / name; path.write_text(content); path.chmod(0o755)
-            env = {**os.environ, 'HOME': str(root), 'HIKARI_BOT_DIR': str(checkout),
+            env = {**os.environ, 'HOME': str(root), 'SOTHIS_BOT_DIR': str(checkout),
                    'PATH': str(commands) + os.pathsep + os.environ['PATH'],
                    'TEST_LOG': str(log), 'TEST_INACTIVE': '0' if active else '1'}
             result = subprocess.run([shutil.which('bash'), str(checkout / 'update.sh')],
                                     env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = log.read_text()
-            self.assertIn('restart bot.service', calls)
+            self.assertIn('restart sothis-bot.service', calls)
             return calls
 
     def test_bot_only_update_keeps_bridge(self):

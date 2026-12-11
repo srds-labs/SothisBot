@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.features.card_prices.monitoring import HealthNotifications
+from sothis_bot.features.card_prices.monitoring import HealthNotifications
 
 
 def healthy(name='8.0.79', code='3182', checked_at=1000):
@@ -183,11 +183,11 @@ def test_plugin_reads_authenticated_snapshot_and_uses_private_qq(monkeypatch, tm
         require=lambda name: None))
     monkeypatch.setitem(sys.modules, 'nonebot_plugin_apscheduler', SimpleNamespace(
         scheduler=SimpleNamespace(scheduled_job=lambda *a, **kw: lambda fn: fn)))
-    monkeypatch.setitem(sys.modules, 'hikari_bot.core.config', SimpleNamespace(settings=SimpleNamespace(
+    monkeypatch.setitem(sys.modules, 'sothis_bot.core.config', SimpleNamespace(settings=SimpleNamespace(
         jihuanshe_bridge_token='test-token', jihuanshe_bridge_url='http://127.0.0.1:8791',
         superusers={'12345'})))
-    monkeypatch.setitem(sys.modules, 'hikari_bot.core.constants', SimpleNamespace(DATA_DIR=str(tmp_path)))
-    spec = importlib.util.spec_from_file_location('health_plugin', 'hikari_bot/plugins/jihuanshe_monitor.py')
+    monkeypatch.setitem(sys.modules, 'sothis_bot.core.constants', SimpleNamespace(DATA_DIR=str(tmp_path)))
+    spec = importlib.util.spec_from_file_location('health_plugin', 'sothis_bot/plugins/jihuanshe_monitor.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     response = Mock()

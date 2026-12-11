@@ -3,7 +3,7 @@ import io
 from PIL import Image
 import pytest
 
-from hikari_bot.services.mycard_archive.art import square_card_art
+from sothis_bot.services.mycard_archive.art import square_card_art
 
 
 @pytest.mark.parametrize('size', [(900, 300), (300, 900), (300, 300)])

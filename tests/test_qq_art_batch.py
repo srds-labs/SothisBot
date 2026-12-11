@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from nonebot.adapters.qq import Bot
 from test_qq_preview import INFO, NOW, bot, event
-from hikari_bot.qq_official.card_actions import CardActions
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.results import ResultDelivery
+from sothis_bot.qq_official.card_actions import CardActions
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.results import ResultDelivery
 
 
 def client():
@@ -26,7 +26,7 @@ CONFIG = PilotConfig('synthetic-app', 'fake', users=frozenset({'only-user'}), ac
 
 @pytest.fixture(autouse=True)
 def plain_gallery_mode():
-    from hikari_bot.qq_official.output_templates import OVERRIDE, default
+    from sothis_bot.qq_official.output_templates import OVERRIDE, default
     spec = default('art.gallery'); spec['mode'] = 'text'
     token = OVERRIDE.set({'art.gallery': spec})
     yield
@@ -131,10 +131,10 @@ nonebot.logger.remove()
 nonebot.init(driver="~aiohttp",_env_file=[],log_level="ERROR")
 from nonebot.adapters.qq import Bot
 from nonebot.adapters.qq.event import C2CMessageCreateEvent
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.card_actions import CardActions
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.output_templates import OVERRIDE,default
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.card_actions import CardActions
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.output_templates import OVERRIDE,default
 spec=default('art.gallery');spec['mode']='text';OVERRIDE.set({'art.gallery':spec})
 catalog=Mock(search=Mock(return_value={'id':123}),image_ids=Mock(return_value=list(range(7))))
 plugin.CardActions=lambda _,**kwargs: CardActions(catalog,**kwargs)

@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-from hikari_bot.services.card_aliases import delete_alias_reply
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.services.card_aliases import delete_alias_reply
+from sothis_bot.services.card_catalog import CardCatalog
 from scripts.card_catalog import catalog as importer
 from test_catalog_service import catalog, record
 
@@ -57,7 +57,7 @@ def test_add_rejects_every_full_formal_name_without_modifying_data(catalog, name
 
 @pytest.mark.parametrize('argument', ['小龙 青眼白龙', '1234 青眼白龙', '不存在 蓝眼白龙', '2000 青眼の白龍'])
 def test_reversed_arguments_get_exact_requested_error(catalog, argument):
-    from hikari_bot.services.card_aliases import add_alias_reply
+    from sothis_bot.services.card_aliases import add_alias_reply
     assert asyncio.run(add_alias_reply(catalog, argument)) == '不能将其他卡片的完整名称设置为别名。'
     with catalog.connect() as db:
         assert db.execute("SELECT count(*) FROM card_names WHERE source='manual:alias'").fetchone()[0] == 0
@@ -106,10 +106,10 @@ from pathlib import Path
 sys.path.insert(0,'tests')
 import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp',_env_file=[],log_level='ERROR')
-from hikari_bot.qq_official.plugin import register
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.qq_official.plugin import register
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.services.card_catalog import CardCatalog
 from test_history_markdown import transport
 from test_qq_alias_choices import source,messages
 catalog=CardCatalog(Path(sys.argv[1]))

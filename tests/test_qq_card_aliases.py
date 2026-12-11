@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.card_actions import CardActions
-from hikari_bot.qq_official.commands import reply_for, is_group_request
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.card_actions import CardActions
+from sothis_bot.qq_official.commands import reply_for, is_group_request
 from test_catalog_service import catalog, record
 from scripts.card_catalog import catalog as importer
 from test_qq_card_actions import CONFIG
@@ -52,8 +52,8 @@ def test_official_commands_display_all_alias_targets(catalog):
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group_at'])
 @pytest.mark.parametrize('target', ['1234', '青眼白隆', 'Blue-Eyes White Dragon'])
 def test_any_connected_user_can_add_shared_alias(catalog, kind, target):
-    from hikari_bot.qq_official.admin import AdminQueries
-    from hikari_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official.admin import AdminQueries
+    from sothis_bot.qq_official.config import PilotConfig
     admin = AdminQueries(PilotConfig('app', 'fake', admins=frozenset({'admin'})))
     queries = Queries(catalog, admin=admin)
     result = asyncio.run(queries.handle(request(kind=kind, user='ordinary-user'), '添加别名', f'{target} 社长的龙'))

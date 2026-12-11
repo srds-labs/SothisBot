@@ -7,14 +7,14 @@ import subprocess
 from fastapi.testclient import TestClient
 import pytest
 
-from hikari_bot.qq_official.source_catalog import ALLOWED, checked_path
-from hikari_bot.qq_official.source_editor import SourceStore, check, digest
-from hikari_bot.qq_official.source_publisher import Publisher
-from hikari_bot.qq_official.editor_web import create_app
-from hikari_bot.qq_official.output_templates import Store
-from hikari_bot.services.mycard_archive.admin_auth import AdminAuth, password_record
+from sothis_bot.qq_official.source_catalog import ALLOWED, checked_path
+from sothis_bot.qq_official.source_editor import SourceStore, check, digest
+from sothis_bot.qq_official.source_publisher import Publisher
+from sothis_bot.qq_official.editor_web import create_app
+from sothis_bot.qq_official.output_templates import Store
+from sothis_bot.services.mycard_archive.admin_auth import AdminAuth, password_record
 
-NAME='hikari_bot/services/mycard_reports.py'
+NAME='sothis_bot/services/mycard_reports.py'
 ORIGIN='https://bot.xyk.one'
 
 
@@ -24,18 +24,18 @@ def git(root,*args):
 
 @pytest.fixture
 def setup(tmp_path):
-    home=tmp_path/'home';repo=home/'hikari-bot';repo.mkdir(parents=True)
+    home=tmp_path/'home';repo=home/'sothis-bot';repo.mkdir(parents=True)
     git(repo,'init','-b','main');git(repo,'config','user.email','test@example.invalid');git(repo,'config','user.name','Synthetic test')
     git(repo,'config','core.autocrlf','false')
     path=repo/NAME;path.parent.mkdir(parents=True);path.write_text('def history():\n    return "old"\n',encoding='utf-8')
     git(repo,'add','.');git(repo,'commit','-m','baseline')
     bare=tmp_path/'remote.git';bare.mkdir();git(bare,'init','--bare');git(repo,'remote','add','origin',str(bare));git(repo,'push','-u','origin','main')
-    release=home/'srbs/releases/baseline';release.mkdir(parents=True)
+    release=home/'sothis-qq/releases/baseline';release.mkdir(parents=True)
     target=release/NAME;target.parent.mkdir(parents=True);shutil.copy2(path,target)
-    (home/'srbs/deploy-backups').mkdir()
-    try:(home/'srbs/current').symlink_to(release,target_is_directory=True)
+    (home/'sothis-qq/deploy-backups').mkdir()
+    try:(home/'sothis-qq/current').symlink_to(release,target_is_directory=True)
     except OSError:pytest.skip('本机未启用目录符号链接权限；Linux 覆盖发布事务')
-    store=SourceStore(home,home/'srbs/current')
+    store=SourceStore(home,home/'sothis-qq/current')
     publisher=Publisher(home)
     publisher.restart=lambda:None
     publisher.healthy=lambda:True
@@ -69,7 +69,7 @@ def test_drafts_conflicts_and_feature_path_boundary(setup):
     assert store.current(NAME)==first['text']
     assert store.read('winrate',NAME)['text'].endswith('"new"\n')
     with pytest.raises(ValueError,match='变化'):store.save('history',NAME,'pass\n',first['base'],first['revision'])
-    for path in ['../../.env','/etc/passwd','hikari_bot/qq_official/editor_web.py']:
+    for path in ['../../.env','/etc/passwd','sothis_bot/qq_official/editor_web.py']:
         with pytest.raises(ValueError):store.read('history',path)
     with pytest.raises(ValueError):store.read('tournament',NAME)
     checked_path(store.root,NAME).write_text('pass\n')
@@ -84,7 +84,7 @@ def test_publish_and_rollback_use_real_git_preserve_templates_and_data(setup):
     # 正常运行数据被 Git 忽略，与生产目录行为一致。
     git(repo,'config','core.excludesFile',str(home/'ignore'))
     (home/'ignore').write_text('records.sqlite3\n')
-    template=home/'.config/srbs/output-templates.json';template.parent.mkdir(parents=True);template.write_text('{"custom":"untouched"}')
+    template=home/'.config/sothis-qq/output-templates.json';template.parent.mkdir(parents=True);template.write_text('{"custom":"untouched"}')
     save(store)
     store.enqueue('history',store.load()['revision'])
     publisher.tick()

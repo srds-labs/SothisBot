@@ -1,8 +1,8 @@
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.services.card_catalog import CardCatalog
 from scripts.card_catalog import catalog as cat
 from test_card_catalog import card
-from hikari_bot.services.mycard_archive.presentation import classify
-from hikari_bot.services.mycard_archive.replay import Deck
+from sothis_bot.services.mycard_archive.presentation import classify
+from sothis_bot.services.mycard_archive.replay import Deck
 
 
 def test_search_many_returns_all_cards_deduplicates_names_and_prioritizes_exact(tmp_path):

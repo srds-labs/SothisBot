@@ -10,13 +10,13 @@ if "nonebot" not in sys.modules:
     sys.modules["nonebot"] = nonebot_stub
 
 
-from hikari_bot.core import feature_flags, whitelist
-from hikari_bot.persistence import StateDatabase, StateRepository
-from hikari_bot.services import mycard
+from sothis_bot.core import feature_flags, whitelist
+from sothis_bot.persistence import StateDatabase, StateRepository
+from sothis_bot.services import mycard
 
 
 def test_existing_state_apis_use_shared_repository(tmp_path, monkeypatch):
-    repository = StateRepository(StateDatabase(tmp_path / "hikari.db"))
+    repository = StateRepository(StateDatabase(tmp_path / "sothis.db"))
     monkeypatch.setattr(feature_flags, "get_state_store", lambda: repository, raising=False)
     monkeypatch.setattr(whitelist, "get_state_store", lambda: repository, raising=False)
     monkeypatch.setattr(mycard, "get_state_store", lambda: repository, raising=False)
@@ -40,7 +40,7 @@ def test_existing_state_apis_use_shared_repository(tmp_path, monkeypatch):
 
 
 def test_default_store_initializes_database_in_data_directory(tmp_path, monkeypatch):
-    import hikari_bot.persistence as persistence
+    import sothis_bot.persistence as persistence
 
     captured = {}
     monkeypatch.setattr(persistence, "DATA_DIR", str(tmp_path), raising=False)
@@ -57,7 +57,7 @@ def test_default_store_initializes_database_in_data_directory(tmp_path, monkeypa
     persistence.get_state_store()
 
     assert captured == {
-        "database_path": tmp_path / "hikari.db",
+        "database_path": tmp_path / "sothis.db",
         "legacy_dir": tmp_path,
     }
     persistence.get_state_store.cache_clear()

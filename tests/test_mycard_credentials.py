@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from hikari_bot.services.mycard_archive.spectator import Credentials, CredentialError
+from sothis_bot.services.mycard_archive.spectator import Credentials, CredentialError
 
 
 def responses(monkeypatch, steps):
@@ -24,7 +24,7 @@ def responses(monkeypatch, steps):
             return Response(status, data)
         def get(self, url, **kwargs): return self.request('GET', url, **kwargs)
         def post(self, url, **kwargs): return self.request('POST', url, **kwargs)
-    monkeypatch.setattr('hikari_bot.services.mycard_archive.spectator.aiohttp.ClientSession',
+    monkeypatch.setattr('sothis_bot.services.mycard_archive.spectator.aiohttp.ClientSession',
                         lambda **_: Session())
     return calls
 

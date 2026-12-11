@@ -10,12 +10,12 @@ from nonebot.adapters.qq.exception import ActionFailed
 from nonebot.drivers import Response
 from test_history_markdown import transport
 from test_qq_preview import INFO, NOW, event
-from hikari_bot.qq_official.card_actions import CardActions
-from hikari_bot.qq_official.callbacks import CallbackController
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.qq_official.output_templates import present, notice_text, OVERRIDE, default, validate
+from sothis_bot.qq_official.card_actions import CardActions
+from sothis_bot.qq_official.callbacks import CallbackController
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.qq_official.output_templates import present, notice_text, OVERRIDE, default, validate
 
 
 CONFIG = PilotConfig('synthetic-app', 'fake', users=frozenset({'only-user'}), accept_joined_groups=True)
@@ -143,9 +143,9 @@ def test_gallery_copy_can_move_images_but_cannot_hide_them():
 
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group-no-at'])
 def test_gallery_buttons_query_effect_and_price_without_name_hint(kind):
-    from hikari_bot.features.card_prices.models import CardVersion
-    from hikari_bot.qq_official.commands import parse_command
-    from hikari_bot.qq_official.prices import PriceQueries
+    from sothis_bot.features.card_prices.models import CardVersion
+    from sothis_bot.qq_official.commands import parse_command
+    from sothis_bot.qq_official.prices import PriceQueries
     from test_qq_alias_choices import source, click, messages
     async def run():
         client = gallery_transport(); client.put_interaction = AsyncMock()

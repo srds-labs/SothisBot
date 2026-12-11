@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from hikari_bot.services.mycard_archive.queries import Leaderboard
-from hikari_bot.services.mycard_archive.short_links import ShortLinks
-from hikari_bot.services.mycard_archive.store import ArchiveStore
+from sothis_bot.services.mycard_archive.queries import Leaderboard
+from sothis_bot.services.mycard_archive.short_links import ShortLinks
+from sothis_bot.services.mycard_archive.store import ArchiveStore
 from test_mycard_decks import record
 from test_mycard_archive import decode_ourygo
 
@@ -18,7 +18,7 @@ from test_mycard_archive import decode_ourygo
 @pytest.fixture
 def web(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location(
-        'mycard_web_test', Path(__file__).parents[1] / 'hikari_bot/plugins/web/routes/mycard.py')
+        'mycard_web_test', Path(__file__).parents[1] / 'sothis_bot/plugins/web/routes/mycard.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'settings', SimpleNamespace(mycard_archive_dir=tmp_path))

@@ -3,7 +3,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from hikari_bot.services.bilibili_search import search_title
+from sothis_bot.services.bilibili_search import search_title
 
 TITLE = '【召唤兽】MC天梯竞技实录【附文字解说】'
 OWNER = 'Cr我的船长'
@@ -88,6 +88,6 @@ def test_author_scan_is_bounded_to_three_accounts_two_pages_each():
 
 
 def test_card_layout_spaces_next_to_chinese_brackets_do_not_hide_match():
-    from hikari_bot.services.bilibili_search import exact_videos
+    from sothis_bot.services.bilibili_search import exact_videos
     assert exact_videos('【召唤兽】 MC天梯竞技实录 【附文字解说】',
                         [dict(bvid=TARGET,title=TITLE,author=OWNER)])

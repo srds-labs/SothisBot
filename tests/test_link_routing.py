@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.commands import is_group_request, parse_command
-from hikari_bot.qq_official.events import request_from_event
-from hikari_bot.services.link_parser import LinkParser
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.commands import is_group_request, parse_command
+from sothis_bot.qq_official.events import request_from_event
+from sothis_bot.services.link_parser import LinkParser
+from sothis_bot.services.platform import Result
 from test_official_shared_video import shared_event, URL
 
 
@@ -46,7 +46,7 @@ def test_unrelated_text_does_not_start_worker_or_report_busy(text, monkeypatch):
     asyncio.run(run())
     process.assert_not_awaited()
     assert not is_group_request(text)
-    from hikari_bot.qq_official.availability import unavailable_reply
+    from sothis_bot.qq_official.availability import unavailable_reply
     assert unavailable_reply(parse_command(text)[0], text) is None
 
 
@@ -95,7 +95,7 @@ def test_rule_snapshot_matches_installed_parser_without_importing_it():
     import ast
     from importlib.util import find_spec
     from pathlib import Path
-    from hikari_bot.services.link_targets import RULES
+    from sothis_bot.services.link_targets import RULES
     root = Path(find_spec('nonebot_plugin_parser').origin).parent / 'parsers'
     actual = set()
     for path in root.rglob('*.py'):
@@ -128,7 +128,7 @@ def test_rule_snapshot_matches_installed_parser_without_importing_it():
     'https://www.acfun.cn/v/ac123456', 'https://nga.178.com/read.php?tid=123456',
 ])
 def test_supported_platform_paths_keep_legacy_patterns(url):
-    from hikari_bot.services.link_targets import link_target
+    from sothis_bot.services.link_targets import link_target
     assert link_target(url) == url
     assert is_group_request(url)
 
@@ -143,10 +143,10 @@ import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
 from unittest.mock import AsyncMock
 from types import SimpleNamespace
-from hikari_bot.qq_official.plugin import register
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.plugin import register
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.services.platform import Result
 from test_official_shared_video import shared_event,URL
 from test_history_markdown import transport
 from test_qq_alias_choices import messages

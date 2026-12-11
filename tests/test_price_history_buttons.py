@@ -14,17 +14,17 @@ from unittest.mock import AsyncMock,Mock
 sys.path.insert(0,'tests')
 import nonebot
 nonebot.logger.remove();nonebot.init(driver='~aiohttp',_env_file=[],log_level='ERROR')
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.prices import PriceQueries
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.services.price_reports import PriceReports
-from hikari_bot.services.card_catalog import CardCatalog
-from hikari_bot.features.card_prices.models import CardVersion,JhsPrice
-from hikari_bot.features.card_prices.service import Comparison
-from hikari_bot.features.cardrush.models import PriceSnapshot,PricePoint
-from hikari_bot.features.cardrush.reporting import chart
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.prices import PriceQueries
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.services.price_reports import PriceReports
+from sothis_bot.services.card_catalog import CardCatalog
+from sothis_bot.features.card_prices.models import CardVersion,JhsPrice
+from sothis_bot.features.card_prices.service import Comparison
+from sothis_bot.features.cardrush.models import PriceSnapshot,PricePoint
+from sothis_bot.features.cardrush.reporting import chart
 from test_qq_alias_choices import source,click,messages
 from test_qq_art_markdown import gallery_transport,picture
 chart.draw_price_chart=Mock(return_value=picture(1))
@@ -131,9 +131,9 @@ asyncio.run(run())
 def test_exact_history_mapping_is_read_only_and_rejects_other_versions(tmp_path):
     import asyncio
     import sqlite3
-    from hikari_bot.features.card_prices.models import CardVersion
-    from hikari_bot.features.cardrush.read_only import ReadOnlyPrices
-    from hikari_bot.services.price_reports import PriceReports
+    from sothis_bot.features.card_prices.models import CardVersion
+    from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
+    from sothis_bot.services.price_reports import PriceReports
     path=tmp_path/'prices.sqlite3'
     with sqlite3.connect(path) as db:
         db.execute('CREATE TABLE card_price_history(id INTEGER PRIMARY KEY,product_id INTEGER,name TEXT,rarity TEXT,model_number TEXT,price INTEGER,changed_at TEXT)')
@@ -155,10 +155,10 @@ def test_unknown_expired_or_foreign_curve_target_never_queries_history():
     import asyncio
     from unittest.mock import Mock,AsyncMock
     from types import SimpleNamespace
-    from hikari_bot.qq_official.price_history import HistoryButtons
-    from hikari_bot.qq_official.events import request_from_event
+    from sothis_bot.qq_official.price_history import HistoryButtons
+    from sothis_bot.qq_official.events import request_from_event
     from test_qq_alias_choices import source
-    from hikari_bot.features.card_prices.models import CardVersion
+    from sothis_bot.features.card_prices.models import CardVersion
     async def run():
         reports=Mock(select=AsyncMock(),sessions={});clock=[0]
         nav=HistoryButtons(reports,Mock(),clock=lambda:clock[0])
@@ -181,10 +181,10 @@ def test_cardrush_selection_filters_own_rarity_and_keeps_single_product_choice(t
     import asyncio
     import sqlite3
     from types import SimpleNamespace
-    from hikari_bot.features.cardrush.read_only import ReadOnlyPrices
-    from hikari_bot.services.price_reports import PriceReports, HistoryChoices
-    from hikari_bot.services.wording import using_wording
-    from hikari_bot.qq_official.output_templates import present, default, draft
+    from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
+    from sothis_bot.services.price_reports import PriceReports, HistoryChoices
+    from sothis_bot.services.wording import using_wording
+    from sothis_bot.qq_official.output_templates import present, default, draft
     path=tmp_path/'history.db'
     with sqlite3.connect(path) as db:
         db.execute('CREATE TABLE card_price_history(id INTEGER PRIMARY KEY,product_id INTEGER,name TEXT,rarity TEXT,model_number TEXT,price INTEGER,changed_at TEXT)')
@@ -217,10 +217,10 @@ def test_history_button_finds_punctuation_free_cardrush_name(tmp_path):
     import sqlite3
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
-    from hikari_bot.features.cardrush.read_only import ReadOnlyPrices
-    from hikari_bot.qq_official.price_history import HistoryButtons
-    from hikari_bot.qq_official.events import request_from_event
-    from hikari_bot.services.price_reports import PriceReports
+    from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
+    from sothis_bot.qq_official.price_history import HistoryButtons
+    from sothis_bot.qq_official.events import request_from_event
+    from sothis_bot.services.price_reports import PriceReports
     from test_qq_alias_choices import source
 
     path = tmp_path / 'history.db'
@@ -260,7 +260,7 @@ def test_symbol_only_history_query_does_not_match_all_cards():
     import asyncio
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
-    from hikari_bot.services.price_reports import PriceReports
+    from sothis_bot.services.price_reports import PriceReports
 
     async def run():
         reader = SimpleNamespace(search_prices=AsyncMock(return_value=[]))

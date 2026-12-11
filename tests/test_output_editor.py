@@ -10,12 +10,12 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 import pytest
 
-from hikari_bot.qq_official import output_templates as templates
-from hikari_bot.qq_official.editor_web import create_app, COOKIE
-from hikari_bot.qq_official.output_templates import Store, SCHEMA, default, present, Output
-from hikari_bot.services.mycard_archive.admin_auth import AdminAuth, password_record, SESSION_SECONDS
-from hikari_bot.services.platform import Result
-from hikari_bot.services.wording import using_wording, NoticeText
+from sothis_bot.qq_official import output_templates as templates
+from sothis_bot.qq_official.editor_web import create_app, COOKIE
+from sothis_bot.qq_official.output_templates import Store, SCHEMA, default, present, Output
+from sothis_bot.services.mycard_archive.admin_auth import AdminAuth, password_record, SESSION_SECONDS
+from sothis_bot.services.platform import Result
+from sothis_bot.services.wording import using_wording, NoticeText
 
 ORIGIN = 'https://bot.xyk.one'
 PASSWORD = 'synthetic-editor-password'
@@ -165,8 +165,8 @@ def test_qq_preview_requires_explicit_action_auth_and_current_revision(setup):
 
 
 def test_editing_history_paragraph_reaches_official_only(setup, monkeypatch):
-    from hikari_bot.services.mycard_reports import history_report
-    from hikari_bot.services import mycard
+    from sothis_bot.services.mycard_reports import history_report
+    from sothis_bot.services import mycard
     _, store, _ = setup
     monkeypatch.setattr(mycard, 'mycard_get_records', AsyncMock(return_value=[]))
     key = 'history.mycard_reports_e55ebb30'
@@ -185,8 +185,8 @@ def test_editing_history_paragraph_reaches_official_only(setup, monkeypatch):
 
 
 def test_markdown_queue_and_group_send_preserve_mode():
-    from hikari_bot.services.official_bus import encode, decode
-    from hikari_bot.qq_official.media import NamedFileBot, output_message
+    from sothis_bot.services.official_bus import encode, decode
+    from sothis_bot.qq_official.media import NamedFileBot, output_message
     result = decode(encode(Result(Output('# 测试', 'synthetic', 'markdown'))))
     assert result.text.mode == 'markdown'
     assert output_message(result.text)['markdown'][0].data['markdown'].content == '# 测试'
@@ -202,10 +202,10 @@ def test_published_effect_format_reaches_actual_sdk(setup, mode, kind):
     from test_qq_preview import INFO, NOW, bot, event
     from nonebot.adapters.qq import Bot
     from nonebot.adapters.qq.event import GroupMessageCreateEvent
-    from hikari_bot.qq_official.card_actions import CardActions, card_text
-    from hikari_bot.qq_official.config import PilotConfig
-    from hikari_bot.qq_official.delivery import ReplyPager
-    from hikari_bot.qq_official.media import NamedFileBot
+    from sothis_bot.qq_official.card_actions import CardActions, card_text
+    from sothis_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official.delivery import ReplyPager
+    from sothis_bot.qq_official.media import NamedFileBot
     from unittest.mock import Mock
     _, store, _ = setup
     spec = default('effect.card')
@@ -238,10 +238,10 @@ def test_published_effect_format_reaches_actual_sdk(setup, mode, kind):
 def test_plain_card_selection_does_not_send_rich_message_with_buttons(setup):
     from copy import deepcopy
     from test_qq_preview import INFO, NOW, bot, event
-    from hikari_bot.qq_official.card_actions import CardActions
-    from hikari_bot.qq_official.config import PilotConfig
-    from hikari_bot.qq_official.delivery import ReplyPager
-    from hikari_bot.qq_official.media import NamedFileBot
+    from sothis_bot.qq_official.card_actions import CardActions
+    from sothis_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official.delivery import ReplyPager
+    from sothis_bot.qq_official.media import NamedFileBot
     from unittest.mock import Mock
     _, store, _ = setup
     spec = default('effect.card')
@@ -265,10 +265,10 @@ def test_effect_markdown_rejection_never_switches_template_or_format(setup, kind
     from nonebot.adapters.qq import Bot
     from nonebot.adapters.qq.exception import ActionFailed
     from nonebot.drivers import Response
-    from hikari_bot.qq_official.card_actions import CardActions
-    from hikari_bot.qq_official.config import PilotConfig
-    from hikari_bot.qq_official.delivery import ReplyPager
-    from hikari_bot.qq_official.media import NamedFileBot
+    from sothis_bot.qq_official.card_actions import CardActions
+    from sothis_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official.delivery import ReplyPager
+    from sothis_bot.qq_official.media import NamedFileBot
     from unittest.mock import Mock
     _, store, _ = setup
     spec = default('effect.card'); spec.update(template='# 同一份\n{effect}', mode='markdown')
@@ -301,7 +301,7 @@ def test_effect_markdown_rejection_never_switches_template_or_format(setup, kind
 @pytest.mark.parametrize('mode', ['text', 'markdown'])
 def test_art_page_uses_one_published_template_for_both_chats(setup, mode):
     from test_qq_preview import INFO
-    from hikari_bot.qq_official.card_actions import image_navigation
+    from sothis_bot.qq_official.card_actions import image_navigation
     _, store, _ = setup
     spec = default('art.page')
     spec.update(template='{name}\n第 {index}/{total} 张\n{navigation}', mode=mode)
@@ -322,9 +322,9 @@ def test_markdown_rejection_reports_failure_and_keeps_original_format(delivery_t
     from test_qq_preview import NOW, bot, event
     from nonebot.adapters.qq.exception import ActionFailed
     from nonebot.drivers import Response
-    from hikari_bot.qq_official.delivery import ReplyPager
-    from hikari_bot.qq_official.results import ResultDelivery
-    from hikari_bot.qq_official.media import NamedFileBot
+    from sothis_bot.qq_official.delivery import ReplyPager
+    from sothis_bot.qq_official.results import ResultDelivery
+    from sothis_bot.qq_official.media import NamedFileBot
     async def run():
         client = bot()
         client._request.side_effect = [ActionFailed(Response(status, content=json.dumps(
@@ -352,8 +352,8 @@ def test_markdown_rejection_reports_failure_and_keeps_original_format(delivery_t
 def test_markdown_result_is_separate_from_image_but_plain_keeps_same_bubble():
     from datetime import datetime, timezone
     from nonebot.adapters.qq.event import C2CMessageCreateEvent
-    from hikari_bot.qq_official.delivery import ReplyPager
-    from hikari_bot.qq_official.results import ResultDelivery
+    from sothis_bot.qq_official.delivery import ReplyPager
+    from sothis_bot.qq_official.results import ResultDelivery
     event = C2CMessageCreateEvent.model_validate(dict(id='synthetic', content='历史', timestamp=datetime.now(timezone.utc).isoformat(), author={'id':'sample', 'user_openid':'sample'}))
     bot = SimpleNamespace(self_id='app', send=AsyncMock())
     delivery = ResultDelivery(ReplyPager())
@@ -367,7 +367,7 @@ def test_markdown_result_is_separate_from_image_but_plain_keeps_same_bubble():
 
 
 def test_catalog_covers_wired_keys_and_every_feature_has_status():
-    root = Path(__file__).resolve().parents[1] / 'hikari_bot'
+    root = Path(__file__).resolve().parents[1] / 'sothis_bot'
     for info in SCHEMA['features'].values():
         assert all(info.get(name) for name in ['label','status','implementation','differences','qq','remaining','coverage'])
     for key, definition in SCHEMA['states'].items():

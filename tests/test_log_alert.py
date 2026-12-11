@@ -1,6 +1,6 @@
 import asyncio
 
-from hikari_bot.core import logger
+from sothis_bot.core import logger
 
 
 def test_failure_streak_alerts_once_and_resets(tmp_path, monkeypatch):
@@ -33,7 +33,7 @@ def test_failure_streak_alerts_once_and_resets(tmp_path, monkeypatch):
 
 def test_notification_failure_does_not_recurse_or_skip_other_admins(tmp_path, monkeypatch):
     import nonebot
-    from hikari_bot.core import constants
+    from sothis_bot.core import constants
 
     monkeypatch.setattr(logger, "DATA_DIR", str(tmp_path))
     logger.new_log_file()

@@ -1,6 +1,6 @@
 import asyncio
 import pytest
-from hikari_bot.services.mycard_archive.front_stats import FrontStats, official_stats
+from sothis_bot.services.mycard_archive.front_stats import FrontStats, official_stats
 
 
 @pytest.mark.parametrize('data', [None, [], {}, {'arena_rank': 0, 'pt': 1000},

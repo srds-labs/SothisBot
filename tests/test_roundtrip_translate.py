@@ -27,7 +27,7 @@ from nonebot.adapters.onebot.v11 import Adapter, Bot, Message, MessageEvent
 from nonebot.message import handle_event
 
 nonebot.init(driver="~fastapi", command_start={""}, log_level="ERROR")
-plugin = nonebot.load_plugin("hikari_bot.plugins.roundtrip_translate")
+plugin = nonebot.load_plugin("sothis_bot.plugins.roundtrip_translate")
 assert plugin is not None
 module = plugin.module
 from nonebot_plugin_easy_translate import fanyi

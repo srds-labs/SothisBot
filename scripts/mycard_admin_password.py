@@ -8,13 +8,13 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hikari_bot.services.mycard_archive.admin_auth import password_record  # noqa: E402
+from sothis_bot.services.mycard_archive.admin_auth import password_record  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ssh', default='server')
-    parser.add_argument('--root', default='/home/xyk/.local/share/hikari-mycard')
+    parser.add_argument('--root', default='/home/xyk/.local/share/sothis-mycard')
     parser.add_argument('--keep-open', action='store_true')
     args = parser.parse_args()
     try:

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from hikari_bot.services.parser_compat import (
+from sothis_bot.services.parser_compat import (
     install_compat,
     is_direct_bili_video,
     media_headers,

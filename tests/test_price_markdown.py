@@ -4,13 +4,13 @@ from decimal import Decimal
 
 import pytest
 
-from hikari_bot.features.card_prices.models import CardVersion, JhsPrice
-from hikari_bot.features.card_prices.service import Comparison
-from hikari_bot.features.cardrush.models import PriceSnapshot
-from hikari_bot.qq_official.price_outputs import format_comparison, rarity_prompt
-from hikari_bot.qq_official.output_templates import default, draft, present, upgrade_spec
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.media import NamedFileBot
+from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
+from sothis_bot.features.card_prices.service import Comparison
+from sothis_bot.features.cardrush.models import PriceSnapshot
+from sothis_bot.qq_official.price_outputs import format_comparison, rarity_prompt
+from sothis_bot.qq_official.output_templates import default, draft, present, upgrade_spec
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.media import NamedFileBot
 from test_history_markdown import transport
 from test_qq_alias_choices import source, messages
 from test_qq_preview import NOW
@@ -77,9 +77,9 @@ def test_failed_long_quote_retries_whole_content_and_curve_button(status):
     from unittest.mock import Mock
     from nonebot.adapters.qq.exception import ActionFailed
     from nonebot.drivers import Response
-    from hikari_bot.qq_official.prices import PriceQuote
-    from hikari_bot.qq_official.price_history import HistoryButtons
-    from hikari_bot.qq_official.delivery import context
+    from sothis_bot.qq_official.prices import PriceQuote
+    from sothis_bot.qq_official.price_history import HistoryButtons
+    from sothis_bot.qq_official.delivery import context
     async def run():
         pages=format_comparison('card','UR',prices()*20)
         assert len(pages)==1 and len(pages[0])>2800 and pages[0].count('## card | UR')==1

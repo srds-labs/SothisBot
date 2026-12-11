@@ -6,9 +6,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=xyk
-WorkingDirectory=/home/xyk/hikari-bot/scripts/jihuanshe_bridge
+WorkingDirectory=/home/xyk/sothis-bot/scripts/jihuanshe_bridge
 EnvironmentFile=/home/xyk/.config/jihuanshe-bridge/env
-ExecStart=/home/xyk/.local/share/jihuanshe-bridge/.venv/bin/python /home/xyk/hikari-bot/scripts/jihuanshe_bridge/worker.py
+ExecStart=/home/xyk/.local/share/jihuanshe-bridge/.venv/bin/python /home/xyk/sothis-bot/scripts/jihuanshe_bridge/worker.py
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=120

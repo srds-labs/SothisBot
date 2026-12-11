@@ -4,10 +4,10 @@ import asyncio
 import json
 from pathlib import Path
 
-from hikari_bot.core.config import settings
-from hikari_bot.services.mycard_archive.overframe import OVERFRAME_IMAGES
-from hikari_bot.services.mycard_archive.overframe_match import MIN_SCORE
-from hikari_bot.services.mycard_archive.overframe_sync import ROOT, save_json, sync
+from sothis_bot.core.config import settings
+from sothis_bot.services.mycard_archive.overframe import OVERFRAME_IMAGES
+from sothis_bot.services.mycard_archive.overframe_match import MIN_SCORE
+from sothis_bot.services.mycard_archive.overframe_sync import ROOT, save_json, sync
 
 
 def benchmark(results, expected):

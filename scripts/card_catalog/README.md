@@ -2,7 +2,7 @@
 
 本工具维护 Sothis Bot 和后续网站共用的 SQLite 卡片主库。Bot 的卡名、效果、卡密、随机卡片、共界计算、卡组清单与价格查询名称解析均读取此库。Cardrush 价格库保持独立，卡图文件仍来自原图片源。导入工具只使用 Python 标准库，不导入 NoneBot。
 
-品牌更名不移动主库；下文的 `hikari-card-catalog` 数据目录、`hikari-bot` 部署目录及服务名继续使用，详见[兼容性说明](../../docs/sothis-migration.md)。
+下文使用当前 `sothis-card-catalog` 数据目录、`sothis-bot` 部署目录及服务名。现有部署须先完成[配置与数据路径迁移](../../docs/sothis-runtime-migration.md)，再使用这些命令。
 
 ## 数据范围
 
@@ -23,11 +23,11 @@
 
 ## 创建与基础同步
 
-服务器正式文件：`/home/xyk/.local/share/hikari-card-catalog/catalog.sqlite3`。请勿把 `--db` 指向原来的三个数据库。
+服务器正式文件：`/home/xyk/.local/share/sothis-card-catalog/catalog.sqlite3`。请勿把 `--db` 指向原来的三个数据库。
 
 ```bash
 python3 scripts/card_catalog/catalog.py \
-  --db "$HOME/.local/share/hikari-card-catalog/catalog.sqlite3" sync-base
+  --db "$HOME/.local/share/sothis-card-catalog/catalog.sqlite3" sync-base
 ```
 
 先检查 `cards.zip.md5`，有变化才下载 `cards.zip`；校验的是解压后的 `cards.json`。在本地比较每张卡片的字段，仅更新变化记录。同时读取 `idChangelog.jsonp` 和 `releaseDates.json`；卡密映射冲突保留在待核对表，不自动合并卡片。卡片在新快照消失时不删除已有数据。
@@ -38,14 +38,14 @@ Bot 原有的“更新数据库”命令和每日 03:00 定时任务均调用此
 
 ## Bot 接入和异画编号
 
-`.env.prod` 中设置 `CARD_CATALOG_PATH=/home/xyk/.local/share/hikari-card-catalog/catalog.sqlite3`，未设置时默认使用当前用户的 `~/.local/share/hikari-card-catalog/catalog.sqlite3`。Bot 只读访问主库，资料查询不会回退到旧库或百鸽逐卡 API；文件缺失会报错，不自动创建空库。
+`.env.prod` 中设置 `CARD_CATALOG_PATH=/home/xyk/.local/share/sothis-card-catalog/catalog.sqlite3`，未设置时默认使用当前用户的 `~/.local/share/sothis-card-catalog/catalog.sqlite3`。Bot 只读访问主库，资料查询不会回退到旧库或百鸽逐卡 API；文件缺失会报错，不自动创建空库。
 
 基础同步已自动迁入最新 MC 异画；如需使用指定的本地 MC 库，也可手动迁入：
 
 ```bash
 python3 scripts/card_catalog/catalog.py \
-  --db "$HOME/.local/share/hikari-card-catalog/catalog.sqlite3" \
-  import-artworks --mc-db hikari_bot/data/card.cdb
+  --db "$HOME/.local/share/sothis-card-catalog/catalog.sqlite3" \
+  import-artworks --mc-db sothis_bot/data/card.cdb
 ```
 
 异画表按 MC 的 `alias` 和同名校验建立，不凭相邻数字推断。不同名称但规则上视作同名的卡不会合并。已有卡组里的异画编号可以读取原卡资料。“卡图 青眼白龙”直接返回原画和全部已登记异画，按原画、异画编号升序放入一条消息；输入已登记的异画编号也返回该卡的整组图片。不再提供“异画1”等指定画面参数。输出统一为 624×624，非正方形图片保持比例并补边；某张下载失败时在对应位置标明，不丢弃其他图片。异画与集换社商品之间尚无可靠画面映射，不自动关联。
@@ -66,7 +66,7 @@ python3 scripts/card_catalog/catalog.py \
 
 ```bash
 python3 scripts/card_catalog/catalog.py \
-  --db "$HOME/.local/share/hikari-card-catalog/catalog.sqlite3" \
+  --db "$HOME/.local/share/sothis-card-catalog/catalog.sqlite3" \
   sync-pack DBGV \
   --bridge-env "$HOME/.config/jihuanshe-bridge/env" \
   --expected-cards 45 --expected-versions 92 \
@@ -87,9 +87,9 @@ python3 scripts/card_catalog/catalog.py \
 在服务器仓库目录运行 `scripts/card_catalog/crawl_jhs.py`。脚本复用当前手机桥接，只采集版本资料，不采集实时价格或卖家出品。
 
 ```bash
-cd /home/xyk/hikari-bot
+cd /home/xyk/sothis-bot
 python3 scripts/card_catalog/crawl_jhs.py \
-  --db "$HOME/.local/share/hikari-card-catalog/catalog.sqlite3" \
+  --db "$HOME/.local/share/sothis-card-catalog/catalog.sqlite3" \
   --bridge-env "$HOME/.config/jihuanshe-bridge/env" \
   --packs DBGV ROTA
 ```
@@ -117,7 +117,7 @@ python3 scripts/card_catalog/crawl_jhs.py \
 
 ```bash
 python3 scripts/card_catalog/crawl_jhs.py \
-  --db "$HOME/.local/share/hikari-card-catalog/catalog.sqlite3" \
+  --db "$HOME/.local/share/sothis-card-catalog/catalog.sqlite3" \
   --packs DBGV ROTA --dry-run
 ```
 
@@ -125,7 +125,7 @@ python3 scripts/card_catalog/crawl_jhs.py \
 
 ```bash
 python3 scripts/card_catalog/crawl_jhs.py \
-  --db "$HOME/.local/share/hikari-card-catalog/catalog.sqlite3" --status
+  --db "$HOME/.local/share/sothis-card-catalog/catalog.sqlite3" --status
 ```
 
 这是启动后自动跑完清单的工具，不创建定时任务。大盒超过桥接当前 30 页限制时会失败并留待重试，不导入被截断的数据。
@@ -136,8 +136,8 @@ python3 scripts/card_catalog/crawl_jhs.py \
 
 ```bash
 .venv/bin/python scripts/card_catalog/konami_packs.py \
-  --output "$HOME/.local/share/hikari-card-catalog/official-import-20260924/packs.json" \
-  --cache-dir "$HOME/.local/share/hikari-card-catalog/official-import-20260924/cache" \
+  --output "$HOME/.local/share/sothis-card-catalog/official-import-20260924/packs.json" \
+  --cache-dir "$HOME/.local/share/sothis-card-catalog/official-import-20260924/cache" \
   --as-of 2026-09-24
 ```
 
@@ -145,14 +145,14 @@ python3 scripts/card_catalog/crawl_jhs.py \
 
 清单按官网标注日期倒序，同一前缀合并一次，采用其最新商品日期。官网有些栏目使用公开日期，日期字段不保证全部是实际上市日。没有编号、格式无法识别等条目写入同目录 `packs.report.json` 的 `unresolved`；不会凭空补编号。原网页保存在 cache 中，后续可复核。官网网络/访问异常会停止整轮，避免把只取到一部分的清单当作完整清单执行。
 
-本次一次性后台任务为 `hikari-jhs-official-import.service`，先完成官网清单整理，再将清单传给采集脚本。它不设置定时重复运行，也不随开机启动。按任务要求固定截至日期，后续批次应改用新的日期和输出目录。凭据仍由桥接配置读取，不写入 unit。
+本次一次性后台任务为 `sothis-jhs-official-import.service`，先完成官网清单整理，再将清单传给采集脚本。它不设置定时重复运行，也不随开机启动。按任务要求固定截至日期，后续批次应改用新的日期和输出目录。凭据仍由桥接配置读取，不写入 unit。
 
 ```bash
-sudo systemctl status hikari-jhs-official-import.service
-sudo journalctl -u hikari-jhs-official-import.service -f
-sudo systemctl stop hikari-jhs-official-import.service
+sudo systemctl status sothis-jhs-official-import.service
+sudo journalctl -u sothis-jhs-official-import.service -f
+sudo systemctl stop sothis-jhs-official-import.service
 # 停止或失败后，从缓存和采集断点继续：
-sudo systemctl start hikari-jhs-official-import.service
+sudo systemctl start sothis-jhs-official-import.service
 ```
 
 停止任务不会删除已导入资料。单盒失败会继续其他盒子，连续失败达到阈值时停止并保留进度；服务状态为 failed 时需要检查日志后再继续。

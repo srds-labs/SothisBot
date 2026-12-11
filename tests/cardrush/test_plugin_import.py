@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 def test_cardrush_core_has_no_framework_imports():
-    root = Path("hikari_bot/features/cardrush")
+    root = Path("sothis_bot/features/cardrush")
     forbidden = {"nonebot", "fastapi", "nonebot_plugin_apscheduler"}
     imported = set()
     for path in root.rglob("*.py"):
@@ -20,7 +20,7 @@ def test_cardrush_core_has_no_framework_imports():
 
 def test_plugin_keeps_command_and_schedule_declarations():
     source = Path(
-        "hikari_bot/plugins/monitors/cardrush.py"
+        "sothis_bot/plugins/monitors/cardrush.py"
     ).read_text(encoding="utf-8")
     for command in (
         '"卡价查询"',
@@ -38,12 +38,12 @@ def test_plugin_keeps_command_and_schedule_declarations():
 
 def test_qq_delivery_uses_compressed_pages_and_forward_targets():
     source = Path(
-        "hikari_bot/plugins/monitors/cardrush.py"
+        "sothis_bot/plugins/monitors/cardrush.py"
     ).read_text(encoding="utf-8")
 
     assert source.count("await prepare_qq_pages(") == 2
     assert source.count("await send_qq_forward(") == 3
     assert "await send_qq_pages(" not in source
-    assert "from hikari_bot.core.config import settings" in source
+    assert "from sothis_bot.core.config import settings" in source
     assert "group_id=int(settings.public_group_id)" in source
     assert "public group failed" in source

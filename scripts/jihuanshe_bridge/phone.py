@@ -14,7 +14,7 @@ from PIL import Image
 
 BASE = Path(__file__).resolve().parent
 SERVER_SHA256 = 'fa64b9207bcabe84d67b00d570d5bd7c01b8f27860263c294b7635ca5c1b8b09'
-REMOTE = '/data/local/tmp/hikari-jhs-frida'
+REMOTE = '/data/local/tmp/sothis-jhs-frida'
 
 
 class Phone:
@@ -61,7 +61,7 @@ class Phone:
         self.connect()
         if hashlib.sha256(self.binary.read_bytes()).hexdigest() != SERVER_SHA256:
             raise RuntimeError('unexpected frida binary')
-        current = self.root('pidof hikari-jhs-frida', check=False)
+        current = self.root('pidof sothis-jhs-frida', check=False)
         if current:
             if self.root('sha256sum ' + REMOTE).split()[0] != SERVER_SHA256:
                 raise RuntimeError('unexpected running server')
@@ -75,7 +75,7 @@ class Phone:
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             for _ in range(30):
-                current = self.root('pidof hikari-jhs-frida', check=False)
+                current = self.root('pidof sothis-jhs-frida', check=False)
                 if current.isdigit():
                     self.server_pid = int(current)
                     break
@@ -153,7 +153,7 @@ class Phone:
         return min(candidates, key=lambda p: p[1]) if candidates else None
 
     def locate_entry(self):
-        path = '/data/local/tmp/hikari-jhs-ui.xml'
+        path = '/data/local/tmp/sothis-jhs-ui.xml'
         try:
             self.adb('shell', 'uiautomator', 'dump', '--compressed', path)
             for node in ET.fromstring(self.adb('shell', 'cat', path)).iter('node'):
@@ -214,7 +214,7 @@ class Phone:
 
     def close(self):
         try:
-            current = self.root('pidof hikari-jhs-frida', check=False)
+            current = self.root('pidof sothis-jhs-frida', check=False)
             if current == str(self.server_pid):
                 self.root('kill ' + current, check=False)
             self.adb('forward', '--remove', f'tcp:{self.port}', check=False)

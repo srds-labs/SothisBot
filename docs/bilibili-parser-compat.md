@@ -1,7 +1,7 @@
 # Bilibili parser compatibility
 
 The runtime uses `nonebot-plugin-parser==2.6.6` (the version in `uv.lock`).
-`hikari_bot/plugins/parser_compat.py` loads a repository-owned adapter; upstream
+`sothis_bot/plugins/parser_compat.py` loads a repository-owned adapter; upstream
 site-packages are not modified. There is no upstream configuration for disabling
 only Bilibili video cards in this version.
 
@@ -22,8 +22,8 @@ download plus rendering with the installed dependency. An upgrade warning is
 logged for versions other than 2.6.6. Do not assume a package upgrade alone fixes
 CDN errors.
 
-Rollback: remove only `hikari_bot/plugins/parser_compat.py` from the deployed
-plugin directory and restart `bot.service`. The service helper and tests are
+Rollback: remove only `sothis_bot/plugins/parser_compat.py` from the deployed
+plugin directory and restart `sothis-bot.service`. The service helper and tests are
 inert without that plugin. No configuration migration is required.
 
 ## 官方 QQ 的转发视频入口（2026-11-17）
@@ -52,7 +52,7 @@ inert without that plugin. No configuration migration is required.
 回归入口：`tests/test_official_shared_video.py`，覆盖原始 Dispatch、群聊/私聊、
 嵌套及扁平转发、缺失地址、域名伪装、解析关闭、重复事件和命令隔离。
 这些模拟测试不代表真实 QQ 卡片已验收；客户端仍需用户转发验证。
-回退官方修复时切回发布前的 `srbs/current` 版本并重启 `srbs`；原 OneBot 服务与数据不变。
+回退官方修复时切回发布前的 `sothis-qq/current` 版本并重启 `sothis-qq`；原 OneBot 服务与数据不变。
 
 用户反馈 QQ 小程序卡片仍提示缺少链接后，已对比原 OneBot 生产环境的
 `nonebot-plugin-parser 2.6.6`：其入口从 `meta.detail_1.qqdocurl`、
@@ -64,7 +64,7 @@ inert without that plugin. No configuration migration is required.
 这属于替代体验，不宣称恢复了旧版按原地址精确定位的行为。
 
 按需诊断 `share_probe.py` 默认关闭。运维可把未来一小时以内的 Unix 到期时间写入
-`~/.local/share/srbs/shared-video-probe-until`，每个进程最多记录三张缺失地址卡片的
-`SRBS_SHARE_SHAPE`。只记录固定字段名、类型及地址类别，不记录正文、标题、用户、
+`~/.local/share/sothis-qq/shared-video-probe-until`，每个进程最多记录三张缺失地址卡片的
+`SOTHIS_QQ_SHARE_SHAPE`。只记录固定字段名、类型及地址类别，不记录正文、标题、用户、
 群、完整 URL 或参数；删除标记立即关闭，到期也会自动关闭。此信息用来确认上游
 是否提供旧字段，不以增加猜测或搜索策略替代真实载荷验证。

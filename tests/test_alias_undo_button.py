@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from hikari_bot.services.card_aliases import add_alias_reply, AliasAdded
-from hikari_bot.qq_official.alias_undo import send_added, undo_handler
-from hikari_bot.qq_official.callbacks import CallbackController
-from hikari_bot.qq_official.media import NamedFileBot
+from sothis_bot.services.card_aliases import add_alias_reply, AliasAdded
+from sothis_bot.qq_official.alias_undo import send_added, undo_handler
+from sothis_bot.qq_official.callbacks import CallbackController
+from sothis_bot.qq_official.media import NamedFileBot
 from test_catalog_service import catalog
 from test_history_markdown import transport
 from test_qq_alias_choices import CONFIG, source, click, messages
@@ -102,7 +102,7 @@ def test_button_rejection_preserves_success_and_offers_manual_delete(catalog):
 def test_admin_is_only_added_to_group_undo_buttons(catalog, kind, attempt):
     from nonebot.adapters.qq import Message, MessageSegment
     from nonebot.adapters.qq.models import MessageKeyboard
-    from hikari_bot.qq_official.card_actions import command_button
+    from sothis_bot.qq_official.card_actions import command_button
     async def run():
         added = await add_alias_reply(catalog, '1234 小龙', with_receipt=True)
         client = transport(); client.put_interaction = AsyncMock()
@@ -161,10 +161,10 @@ from unittest.mock import AsyncMock
 sys.path.insert(0,'tests')
 import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp',_env_file=[],log_level='ERROR')
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.services.card_catalog import CardCatalog
 from test_history_markdown import transport
 from test_qq_alias_choices import source,click,messages
 controllers=[]; factory=plugin.CallbackController

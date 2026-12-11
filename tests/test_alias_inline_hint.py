@@ -7,9 +7,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hikari_bot.qq_official import output_templates as templates
-from hikari_bot.qq_official.output_templates import default, draft, present
-from hikari_bot.qq_official.prices import PriceQueries
+from sothis_bot.qq_official import output_templates as templates
+from sothis_bot.qq_official.output_templates import default, draft, present
+from sothis_bot.qq_official.prices import PriceQueries
 
 
 @pytest.mark.parametrize('key', ['effect.card', 'art.gallery', 'art.page', 'common.passcode',
@@ -36,7 +36,7 @@ def test_notice_is_editable_command_link_only_in_markdown(key):
 
 
 def test_multiple_price_blocks_have_no_alias_hint(monkeypatch):
-    import hikari_bot.qq_official.prices as prices
+    import sothis_bot.qq_official.prices as prices
     async def run():
         backend = PriceQueries(None, None, None, clock=lambda: 0)
         backend.sessions['u'] = (100, 'card', {'UR': []}, False)
@@ -54,7 +54,7 @@ def test_multiple_price_blocks_have_no_alias_hint(monkeypatch):
 
 
 def test_editor_preview_matches_inline_link_but_custom_notice_is_preserved(tmp_path, monkeypatch):
-    from hikari_bot.qq_official.editor_examples import render_example
+    from sothis_bot.qq_official.editor_examples import render_example
     monkeypatch.setattr(templates, 'HOME', tmp_path)
     result = render_example(templates.Store(tmp_path), 'effect.card', default('effect.card'))
     assert 'mqqapi://aio/inlinecmd' in result['context']
@@ -64,7 +64,7 @@ def test_editor_preview_matches_inline_link_but_custom_notice_is_preserved(tmp_p
 
 
 def test_button_notice_context_is_task_local_and_plain_fragment_is_suppressed():
-    from hikari_bot.qq_official.output_templates import CARD_NAME_CONFIRMED
+    from sothis_bot.qq_official.output_templates import CARD_NAME_CONFIRMED
     async def run():
         async def clicked():
             token = CARD_NAME_CONFIRMED.set(True)
@@ -83,7 +83,7 @@ def test_button_notice_context_is_task_local_and_plain_fragment_is_suppressed():
 
 
 def test_existing_gallery_template_gains_buttons_without_changing_copy():
-    from hikari_bot.qq_official.output_templates import upgrade_spec, validate
+    from sothis_bot.qq_official.output_templates import upgrade_spec, validate
     spec = default('art.gallery')
     spec.update(template='我的卡图\n{images}', rows=[], labels={})
     upgraded = validate('art.gallery', upgrade_spec('art.gallery', spec))

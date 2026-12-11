@@ -108,7 +108,7 @@ class OfficialPages:
             time.sleep(max(0, self.interval - (time.monotonic() - self.last_request)))
             self.last_request = time.monotonic()
             try:
-                request = urllib.request.Request(url, headers={'User-Agent': 'HikariCardCatalog/1.0'})
+                request = urllib.request.Request(url, headers={'User-Agent': 'SothisCardCatalog/1.0'})
                 with urllib.request.urlopen(request, timeout=45) as response:
                     raw = response.read(8 * 1024 * 1024)
                 self.requests += 1

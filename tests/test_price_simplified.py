@@ -5,13 +5,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.features.card_prices.client import JhsClient, JhsUnavailable
-from hikari_bot.features.card_prices.models import CardVersion, JhsPrice
-from hikari_bot.features.card_prices.service import ComparisonService, group_rarities
-from hikari_bot.features.card_prices.simplified import SimplifiedVersions
-from hikari_bot.qq_official.prices import PriceQueries
-from hikari_bot.qq_official.price_history import HistoryButtons
-from hikari_bot.qq_official.commands import is_group_request
+from sothis_bot.features.card_prices.client import JhsClient, JhsUnavailable
+from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
+from sothis_bot.features.card_prices.service import ComparisonService, group_rarities
+from sothis_bot.features.card_prices.simplified import SimplifiedVersions
+from sothis_bot.qq_official.prices import PriceQueries
+from sothis_bot.qq_official.price_history import HistoryButtons
+from sothis_bot.qq_official.commands import is_group_request
 
 NAME = '灰流うらら'
 JP = CardVersion(500828, 'LPST-JP009', 'PSER', NAME, '灰流丽', 8072)
@@ -133,11 +133,11 @@ def test_sc_price_requests_keep_partition_across_batches_and_validate_id_set():
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group-no-at'])
 @pytest.mark.parametrize('manual', [False, True])
 def test_sc_button_or_manual_choice_sends_all_versions_in_one_reply(kind, manual):
-    from hikari_bot.qq_official.card_actions import CardActions
-    from hikari_bot.qq_official.callbacks import CallbackController
-    from hikari_bot.qq_official.commands import parse_command
-    from hikari_bot.qq_official.delivery import ReplyPager
-    from hikari_bot.qq_official.media import NamedFileBot
+    from sothis_bot.qq_official.card_actions import CardActions
+    from sothis_bot.qq_official.callbacks import CallbackController
+    from sothis_bot.qq_official.commands import parse_command
+    from sothis_bot.qq_official.delivery import ReplyPager
+    from sothis_bot.qq_official.media import NamedFileBot
     from test_qq_alias_choices import CONFIG, source, messages, click
     from test_qq_preview import NOW
     from test_history_markdown import transport

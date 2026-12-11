@@ -2,13 +2,13 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from hikari_bot.features.cardrush.errors import (
+from sothis_bot.features.cardrush.errors import (
     CardrushClientError,
     CardrushError,
     CardrushRenderError,
     CardrushRepositoryError,
 )
-from hikari_bot.features.cardrush.models import PriceRecord
+from sothis_bot.features.cardrush.models import PriceRecord
 
 
 def test_price_record_round_trips_mapping():

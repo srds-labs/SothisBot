@@ -5,10 +5,10 @@ import sys
 
 import pytest
 
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.qq_official.results import ResultDelivery
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.qq_official.results import ResultDelivery
+from sothis_bot.services.platform import Result
 from test_history_markdown import picture, transport
 from test_qq_preview import event
 
@@ -22,11 +22,11 @@ import nonebot
 nonebot.logger.remove()
 nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
 from nonebot.adapters.qq.event import GroupMessageCreateEvent
-from hikari_bot.qq_official.plugin import register
-from hikari_bot.qq_official.admin import AdminQueries
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.plugin import register
+from sothis_bot.qq_official.admin import AdminQueries
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.services.platform import Result
 from test_history_markdown import picture, transport
 from test_qq_preview import event
 

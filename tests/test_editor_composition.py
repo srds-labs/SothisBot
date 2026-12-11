@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from hikari_bot.qq_official import output_templates as templates
-from hikari_bot.qq_official.output_templates import SCHEMA, Store, default, present
-from hikari_bot.qq_official.editor_examples import render_example
-from hikari_bot.services.wording import using_wording
+from sothis_bot.qq_official import output_templates as templates
+from sothis_bot.qq_official.output_templates import SCHEMA, Store, default, present
+from sothis_bot.qq_official.editor_examples import render_example
+from sothis_bot.services.wording import using_wording
 
 HISTORY = 'history.mycard_reports_body_2fe0148e'
 SUMMARY = 'history.mycard_reports_e55ebb30'
@@ -88,7 +88,7 @@ def test_reading_old_default_wrapper_preserves_custom_errors_and_file_bytes(stor
 
 
 def test_published_history_order_and_labels_reach_live_service_without_changing_onebot(store, monkeypatch):
-    from hikari_bot.services import mycard, mycard_reports
+    from sothis_bot.services import mycard, mycard_reports
     records = [{'usernamea':'demo','usernameb':'other','winner':'demo','pta':1012,'pta_ex':1000,'ptb':988,'ptb_ex':1000,
         'start_time':'2025-10-03T10:00:00.000Z','end_time':'2025-10-03T10:10:00.000Z'}]
     monkeypatch.setattr(mycard, 'mycard_get_records', AsyncMock(return_value=records))
@@ -111,8 +111,8 @@ def test_published_history_order_and_labels_reach_live_service_without_changing_
 
 
 def test_nested_price_fragments_respect_parent_order_and_escape_dynamic_data(store):
-    from hikari_bot.qq_official.price_outputs import rarity_prompt
-    from hikari_bot.features.card_prices.models import CardVersion
+    from sothis_bot.qq_official.price_outputs import rarity_prompt
+    from sothis_bot.features.card_prices.models import CardVersion
     publish(store,'price.prompt',template='{hint}\n{options}\n{heading}',mode='markdown')
     publish(store,'price.rarity_header',template='**卡名** {name}')
     text=rarity_prompt('[unsafe](https://example.invalid)',{'UR':[CardVersion(1,'QCCP-JP001','UR','name')]})
@@ -121,7 +121,7 @@ def test_nested_price_fragments_respect_parent_order_and_escape_dynamic_data(sto
 
 
 def test_worker_messages_and_parser_text_have_editable_templates(store, tmp_path):
-    from hikari_bot.services.link_parser import load_result
+    from sothis_bot.services.link_parser import load_result
     root=tmp_path/'worker';root.mkdir()
     (root/'result.json').write_text(json.dumps([{'kind':'text','code':'audio_missing'},{'kind':'text','text':'外部标题'}]),encoding='utf-8')
     publish(store,'links.audio_missing',template='没有找到音轨。')
@@ -140,7 +140,7 @@ def test_history_navigation_separates_primary_parts_and_errors():
 
 
 def test_manual_qq_preview_uses_same_composed_example_without_sending(store):
-    from hikari_bot.qq_official.editor_preview import PreviewSession
+    from sothis_bot.qq_official.editor_preview import PreviewSession
     root = default(HISTORY)
     root.update(template='{ranking}\n{summary}{score}', mode='markdown')
     store.mutate('save', 'history', HISTORY, root, 0)

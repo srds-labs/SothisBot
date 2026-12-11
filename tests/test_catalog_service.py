@@ -5,8 +5,8 @@ import sqlite3
 
 import pytest
 
-from hikari_bot.services.card_catalog import CardCatalog
-from hikari_bot.services import ygocard
+from sothis_bot.services.card_catalog import CardCatalog
+from sothis_bot.services import ygocard
 from scripts.card_catalog import catalog as importer
 
 

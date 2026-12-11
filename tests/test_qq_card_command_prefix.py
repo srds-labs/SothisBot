@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.qq_official.admin import AdminQueries
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.commands import is_group_request, parse_command
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.admin import AdminQueries
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.commands import is_group_request, parse_command
+from sothis_bot.services.platform import Result
 from test_qq_migration import request
 
 

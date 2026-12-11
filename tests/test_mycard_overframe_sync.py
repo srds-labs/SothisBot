@@ -7,12 +7,12 @@ from types import SimpleNamespace
 from PIL import Image, ImageDraw, ImageOps
 import pytest
 
-from hikari_bot.services.card_catalog import CardCatalog
-from hikari_bot.services.mycard_archive import overframe_state as state
-from hikari_bot.services.mycard_archive import overframe_sync as sync
-from hikari_bot.services.mycard_archive.overframe import image_card_info
-from hikari_bot.services.mycard_archive.overframe_match import features, is_overframe, match_images, name_key
-from hikari_bot.services.mycard_archive.profile import card_image_code
+from sothis_bot.services.card_catalog import CardCatalog
+from sothis_bot.services.mycard_archive import overframe_state as state
+from sothis_bot.services.mycard_archive import overframe_sync as sync
+from sothis_bot.services.mycard_archive.overframe import image_card_info
+from sothis_bot.services.mycard_archive.overframe_match import features, is_overframe, match_images, name_key
+from sothis_bot.services.mycard_archive.profile import card_image_code
 
 
 def vector(*values):

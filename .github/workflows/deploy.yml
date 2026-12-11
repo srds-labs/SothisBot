@@ -32,9 +32,9 @@ jobs:
           port: ${{ secrets.SERVER_PORT || 22 }}
           script_stop: true
           script: |
-            bash "$HOME/hikari-bot/update.sh"
+            bash "$HOME/sothis-bot/update.sh"
             if [ "${{ contains(github.event.head_commit.message, '[sync-mycard-qq]') }}" = true ]; then
-              cd "$HOME/hikari-bot"
+              cd "$HOME/sothis-bot"
               export XDG_RUNTIME_DIR="/run/user/$(id -u)"
               PYTHONPATH=. .venv/bin/python deploy/sync_mycard_release.py ed37f8f590fa502f5d4ca04cda0d93d7577f9ece
             fi
@@ -69,4 +69,4 @@ jobs:
             curl -fsS --retry 4 --retry-all-errors 'https://ygo.xyk.one/mc/api/leaderboard?page=1' | python3 -c 'import json,sys; assert json.load(sys.stdin)["players"]'
             curl -fsS --retry 3 'https://ygo.xyk.one/mc/api/deck-stats' | python3 -c 'import json,sys; assert json.load(sys.stdin)["series"]'
             python3 server/verify-mycard-release.py
-            systemctl is-active bot.service ygo-content.service
+            systemctl is-active sothis-bot.service ygo-content.service

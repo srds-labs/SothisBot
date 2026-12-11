@@ -8,9 +8,9 @@ import pytest
 from nonebot.adapters.onebot.v11 import Message
 from nonebot.exception import FinishedException
 
-from hikari_bot.services import ygocard
-from hikari_bot.services.card_aliases import query_alias_reply
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.services import ygocard
+from sothis_bot.services.card_aliases import query_alias_reply
+from sothis_bot.services.card_catalog import CardCatalog
 from test_catalog_service import catalog
 from test_ygocard_query import matchers
 
@@ -66,11 +66,11 @@ from pathlib import Path
 sys.path.insert(0, 'tests')
 import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
-from hikari_bot.qq_official.plugin import register
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.commands import is_group_request
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.qq_official.plugin import register
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.commands import is_group_request
+from sothis_bot.services.card_catalog import CardCatalog
 from test_history_markdown import transport
 from test_qq_alias_choices import source, messages
 catalog = CardCatalog(Path(sys.argv[1]))

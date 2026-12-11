@@ -5,9 +5,9 @@ import sqlite3
 import pytest
 
 from test_qq_migration import request
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.services.platform import Identity
-from hikari_bot.services.platform_state import PlatformState, BindingConflict
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.services.platform import Identity
+from sothis_bot.services.platform_state import PlatformState, BindingConflict
 
 
 @pytest.mark.parametrize('first', ['c2c', 'group', 'group_at'])
@@ -69,8 +69,8 @@ def test_different_openids_are_not_merged_by_same_player_name(tmp_path):
 
 
 def test_identical_openid_does_not_change_admin_identity(tmp_path):
-    from hikari_bot.qq_official.config import PilotConfig
-    from hikari_bot.qq_official.admin import AdminQueries
+    from sothis_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official.admin import AdminQueries
     from unittest.mock import AsyncMock
     state = PlatformState(tmp_path)
     user = request().actor

@@ -12,11 +12,11 @@ from nonebot.adapters.onebot.v11 import GroupMessageEvent, Message
 from nonebot.adapters.onebot.v11.exception import ActionFailed
 from nonebot.permission import SUPERUSER
 
-from hikari_bot.services.mycard_archive.library import DeckLibrary
-from hikari_bot.services.mycard_archive.presentation import deck_links
-from hikari_bot.services.mycard_archive.queries import Leaderboard, player_text, top_texts
-from hikari_bot.services.mycard_archive.short_links import ShortLinks
-from hikari_bot.services.mycard_archive.store import ArchiveStore
+from sothis_bot.services.mycard_archive.library import DeckLibrary
+from sothis_bot.services.mycard_archive.presentation import deck_links
+from sothis_bot.services.mycard_archive.queries import Leaderboard, player_text, top_texts
+from sothis_bot.services.mycard_archive.short_links import ShortLinks
+from sothis_bot.services.mycard_archive.store import ArchiveStore
 from test_mycard_archive import replay, decode_ourygo
 
 
@@ -75,7 +75,7 @@ def test_existing_history_reclassifies_read_only_and_unclassified_stays_separate
 
 
 def test_series_identity_uses_canonical_cards_and_distinct_label_sets(tmp_path, monkeypatch):
-    from hikari_bot.services.mycard_archive.presentation import CardCatalog
+    from sothis_bot.services.mycard_archive.presentation import CardCatalog
     monkeypatch.setattr(CardCatalog, 'canonical_codes',
                         lambda self, codes: {code: 1 if code == 101 else code for code in codes})
     store = ArchiveStore(tmp_path, set())
@@ -322,9 +322,9 @@ def load_plugin(monkeypatch):
         async def finish(self, message):
             self.message = message
             raise Finished()
-    import hikari_bot.core.commands
-    monkeypatch.setattr(hikari_bot.core.commands, 'on_cmd', lambda cmd, **kw: Matcher(**kw))
-    spec = importlib.util.spec_from_file_location('deck_query_test', Path('hikari_bot/plugins/mycard_decks.py'))
+    import sothis_bot.core.commands
+    monkeypatch.setattr(sothis_bot.core.commands, 'on_cmd', lambda cmd, **kw: Matcher(**kw))
+    spec = importlib.util.spec_from_file_location('deck_query_test', Path('sothis_bot/plugins/mycard_decks.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

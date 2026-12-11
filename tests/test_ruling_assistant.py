@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from hikari_bot.services import ruling_assistant
+from sothis_bot.services import ruling_assistant
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +52,7 @@ def test_ruling_assistant_rejects_response_without_short_answer(monkeypatch):
 
 
 def test_ruling_query_command_uses_space_separated_command_and_only_sends_conclusion():
-    source = (ROOT / "hikari_bot/plugins/ruling_query.py").read_text(encoding="utf-8")
+    source = (ROOT / "sothis_bot/plugins/ruling_query.py").read_text(encoding="utf-8")
 
     assert 'on_cmd("裁定查询"' in source
     assert "get_ruling_conclusion(question)" in source

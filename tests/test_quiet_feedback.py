@@ -6,12 +6,12 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.qq_official.alias_choices import AliasChoices
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.callbacks import Action, CallbackController
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.output_templates import SCHEMA, default, present, upgrade_spec
-from hikari_bot.qq_official.prices import PriceQueries
+from sothis_bot.qq_official.alias_choices import AliasChoices
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.callbacks import Action, CallbackController
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.output_templates import SCHEMA, default, present, upgrade_spec
+from sothis_bot.qq_official.prices import PriceQueries
 from test_qq_migration import bot, event, request
 from test_qq_alias_choices import click
 
@@ -106,7 +106,7 @@ def test_old_price_result_is_silent_and_cannot_replace_new_session(fails):
 
 
 def test_empty_stale_reply_does_not_discard_newer_pending_pages():
-    from hikari_bot.qq_official.delivery import ReplyPager, Pending, context
+    from sothis_bot.qq_official.delivery import ReplyPager, Pending, context
     async def run():
         pager = ReplyPager()
         client, incoming = bot(), event()

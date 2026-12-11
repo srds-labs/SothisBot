@@ -5,14 +5,14 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from hikari_bot.features.card_prices.models import CardVersion, JhsPrice
-from hikari_bot.features.card_prices.service import Comparison
-from hikari_bot.qq_official.card_actions import CardActions
-from hikari_bot.qq_official.callbacks import CallbackController
-from hikari_bot.qq_official.commands import parse_command
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.qq_official.prices import PriceQueries
+from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
+from sothis_bot.features.card_prices.service import Comparison
+from sothis_bot.qq_official.card_actions import CardActions
+from sothis_bot.qq_official.callbacks import CallbackController
+from sothis_bot.qq_official.commands import parse_command
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.qq_official.prices import PriceQueries
 from test_qq_alias_choices import CONFIG, click, messages, source
 from test_qq_preview import INFO, NOW
 from test_history_markdown import transport
@@ -63,7 +63,7 @@ def test_old_rarity_button_cannot_select_current_query(change):
 
 
 def test_plain_text_rarity_selection_still_supports_manual_choice():
-    from hikari_bot.qq_official.output_templates import default, draft
+    from sothis_bot.qq_official.output_templates import default, draft
     async def run():
         backend = PriceQueries(None, None, None)
         version = CardVersion(1, 'BOX-001', 'UR')
@@ -128,14 +128,14 @@ from unittest.mock import AsyncMock, Mock
 sys.path.insert(0, 'tests')
 import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.services.card_catalog import CardCatalog
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.prices import PriceQueries
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.features.card_prices.models import CardVersion, JhsPrice
-from hikari_bot.features.card_prices.service import Comparison
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.services.card_catalog import CardCatalog
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.prices import PriceQueries
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
+from sothis_bot.features.card_prices.service import Comparison
 from test_qq_alias_choices import source, click, messages
 from test_history_markdown import transport
 controllers=[]; factory=plugin.CallbackController

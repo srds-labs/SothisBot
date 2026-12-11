@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from hikari_bot.services import ygocard
+from sothis_bot.services import ygocard
 from test_card_image_fallback import Response, card_bytes
 
 

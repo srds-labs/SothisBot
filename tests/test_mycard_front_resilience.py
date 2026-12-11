@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from hikari_bot.services import mycard
-from hikari_bot.services.mycard_archive.front_stats import FrontStats
-from hikari_bot.services.mycard_archive.series_stats import SeriesStats
-from hikari_bot.services.mycard_history import history_summary
+from sothis_bot.services import mycard
+from sothis_bot.services.mycard_archive.front_stats import FrontStats
+from sothis_bot.services.mycard_archive.series_stats import SeriesStats
+from sothis_bot.services.mycard_history import history_summary
 
 
 NOW = datetime(2026, 11, 2, tzinfo=timezone.utc).timestamp()

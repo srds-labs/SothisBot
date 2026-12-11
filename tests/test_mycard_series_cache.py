@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from hikari_bot.services.mycard_archive.series_stats import SeriesStats
+from sothis_bot.services.mycard_archive.series_stats import SeriesStats
 
 
 NOW = datetime(2026, 10, 16, tzinfo=timezone.utc).timestamp()

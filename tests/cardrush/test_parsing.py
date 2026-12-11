@@ -1,4 +1,4 @@
-from hikari_bot.features.cardrush.parsing import (
+from sothis_bot.features.cardrush.parsing import (
     clean_card_name,
     expand_rarity_to_jp_list,
     parse_price_query,

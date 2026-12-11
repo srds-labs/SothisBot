@@ -3,9 +3,9 @@ from decimal import Decimal
 
 import pytest
 
-from hikari_bot.features.card_prices.client import JhsClient
-from hikari_bot.features.card_prices.japanese import japanese_minimum, matches_japanese_note
-from hikari_bot.features.card_prices.models import CardVersion
+from sothis_bot.features.card_prices.client import JhsClient
+from sothis_bot.features.card_prices.japanese import japanese_minimum, matches_japanese_note
+from sothis_bot.features.card_prices.models import CardVersion
 
 
 @pytest.mark.parametrize('note,expected', [

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.card_catalog import catalog as cat
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.services.card_catalog import CardCatalog
 
 
 def source():

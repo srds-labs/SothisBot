@@ -1,10 +1,10 @@
 import pytest
 
-from hikari_bot.persistence.database import StateDatabase
+from sothis_bot.persistence.database import StateDatabase
 
 
 def test_connect_creates_parent_and_configures_sqlite(tmp_path):
-    database = StateDatabase(tmp_path / "nested" / "hikari.db")
+    database = StateDatabase(tmp_path / "nested" / "sothis.db")
 
     with database.connect() as connection:
         assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
@@ -12,7 +12,7 @@ def test_connect_creates_parent_and_configures_sqlite(tmp_path):
 
 
 def test_transaction_rolls_back_on_error(tmp_path):
-    database = StateDatabase(tmp_path / "hikari.db")
+    database = StateDatabase(tmp_path / "sothis.db")
 
     with database.connect() as connection:
         connection.execute("CREATE TABLE values_table (value TEXT PRIMARY KEY)")

@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from hikari_bot.services import ygodeck
-from hikari_bot.services.mycard_archive.queries import player_image
-from hikari_bot.services.mycard_archive.replay import Deck
+from sothis_bot.services import ygodeck
+from sothis_bot.services.mycard_archive.queries import player_image
+from sothis_bot.services.mycard_archive.replay import Deck
 
 
 def test_query_image_passes_sorted_sections_and_only_id_and_classification(tmp_path, monkeypatch):
@@ -65,7 +65,7 @@ def test_batch_keeps_missing_slots_when_requested(monkeypatch):
 
 
 def test_cached_batch_reuses_duplicates_without_artificial_waits(tmp_path, monkeypatch):
-    from hikari_bot.services import ygocard
+    from sothis_bot.services import ygocard
 
     for code, color in [(1, 'red'), (2, 'blue')]:
         image = Image.new('RGB', (200, 290), color)

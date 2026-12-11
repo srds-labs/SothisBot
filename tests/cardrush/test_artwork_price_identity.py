@@ -2,12 +2,12 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
-from hikari_bot.features.card_prices.models import CardVersion
-from hikari_bot.features.card_prices.service import ComparisonService
-from hikari_bot.features.cardrush.models import PriceRecord
-from hikari_bot.features.cardrush.repository import PriceRepository
-from hikari_bot.features.cardrush.read_only import ReadOnlyPrices
-from hikari_bot.services.price_reports import PriceReports
+from sothis_bot.features.card_prices.models import CardVersion
+from sothis_bot.features.card_prices.service import ComparisonService
+from sothis_bot.features.cardrush.models import PriceRecord
+from sothis_bot.features.cardrush.repository import PriceRepository
+from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
+from sothis_bot.services.price_reports import PriceReports
 
 
 def test_urara_three_pser_versions_match_distinct_histories_without_writing(tmp_path):

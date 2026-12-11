@@ -16,7 +16,7 @@ YDK = "#main\n89631139\n89631139\n#extra\n23995346\n!side\n14558127"
 @pytest.fixture
 def web(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location(
-        "deck_web_test", Path(__file__).parents[1] / "hikari_bot/plugins/web/routes/deck.py")
+        "deck_web_test", Path(__file__).parents[1] / "sothis_bot/plugins/web/routes/deck.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "settings", SimpleNamespace(mycard_archive_dir=tmp_path))
@@ -110,7 +110,7 @@ def test_image_failure_does_not_break_pdf_or_expose_exception(web, monkeypatch):
 
 def test_oversized_extra_or_side_returns_image_error(web, monkeypatch):
     module, client, _ = web
-    from hikari_bot.services.ygodeck import generate_deck_image
+    from sothis_bot.services.ygodeck import generate_deck_image
     monkeypatch.setattr(module, "generate_deck_image", generate_deck_image)
     for section in ["#extra", "!side"]:
         response = client.post("/deck/generate", data={"input_type": "ydk", "output": "image"},

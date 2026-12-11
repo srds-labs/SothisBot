@@ -1,5 +1,5 @@
 HINT = '> 卡名识别有误？可使用 添加别名 卡名 别名 指令为卡片添加别名！'
-from hikari_bot.qq_official.output_templates import notice_text
+from sothis_bot.qq_official.output_templates import notice_text
 HINT_MD = notice_text('common.card_name_hint', markdown=True)
 import asyncio
 import copy
@@ -17,15 +17,15 @@ from unittest.mock import AsyncMock, Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_qq_preview import INFO, NOW, bot, event
 from nonebot.adapters.qq import Bot
-from hikari_bot.qq_official.card_actions import CardActions, card_message, escape_markdown
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.prices import PriceQueries, IsolatedVersionCache
-from hikari_bot.features.card_prices.models import CardVersion, JhsPrice
-from hikari_bot.features.card_prices.service import Comparison
-from hikari_bot.features.cardrush.models import PriceSnapshot
-from hikari_bot.features.cardrush.read_only import ReadOnlyPrices
-from hikari_bot.services import card_art
+from sothis_bot.qq_official.card_actions import CardActions, card_message, escape_markdown
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.prices import PriceQueries, IsolatedVersionCache
+from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
+from sothis_bot.features.card_prices.service import Comparison
+from sothis_bot.features.cardrush.models import PriceSnapshot
+from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
+from sothis_bot.services import card_art
 
 CONFIG = PilotConfig('test', 'fake', users=frozenset({'only-user'}))
 
@@ -33,8 +33,8 @@ CONFIG = PilotConfig('test', 'fake', users=frozenset({'only-user'}))
 class CardTests(unittest.IsolatedAsyncioTestCase):
     async def test_group_effect_plain_message_uses_original_layout_without_markdown_markers(self):
         from nonebot.adapters.qq.event import GroupMessageCreateEvent
-        from hikari_bot.qq_official.media import NamedFileBot
-        from hikari_bot.services.card_text import format_card_effect
+        from sothis_bot.qq_official.media import NamedFileBot
+        from sothis_bot.services.card_text import format_card_effect
         info = copy.deepcopy(INFO)
         info['text']['desc'] = '①：保留原文中的 * 和 #。\n②：完整的第二段。'
         catalog = Mock(search=Mock(return_value=info))
@@ -49,7 +49,7 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
             source = event('group')
             if not at:
                 source = GroupMessageCreateEvent.model_validate(source.model_dump())
-            from hikari_bot.qq_official.output_templates import default, draft
+            from sothis_bot.qq_official.output_templates import default, draft
             spec = default('effect.card')
             spec.update(template='{body}', mode='text')
             with draft('effect.card', spec):
@@ -60,11 +60,11 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('keyboard', payload)
 
     async def test_long_private_effect_uses_clean_text_without_losing_any_effect(self):
-        from hikari_bot.services.card_text import format_card_effect
+        from sothis_bot.services.card_text import format_card_effect
         info = copy.deepcopy(INFO)
         info['text']['desc'] = '①：完整长效果。' * 350
         client = bot()
-        from hikari_bot.qq_official.output_templates import default, draft
+        from sothis_bot.qq_official.output_templates import default, draft
         spec = default('effect.card')
         spec.update(template='{body}', mode='text')
         with draft('effect.card', spec):
@@ -104,8 +104,8 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(rich['keyboard'])
 
     def test_reading_quote_escapes_content_and_plain_mode_has_no_quote(self):
-        from hikari_bot.qq_official.output_templates import default, draft
-        from hikari_bot.qq_official.card_actions import card_text
+        from sothis_bot.qq_official.output_templates import default, draft
+        from sothis_bot.qq_official.card_actions import card_text
         info = copy.deepcopy(INFO)
         info['jp_ruby'] = '*よみ*\nつづき'
         content = card_text(info)
@@ -116,8 +116,8 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(card_text(info), '*よみ*\nつづき\n灰流うらら\n'+info['text']['desc'] + '\n\n' + HINT)
 
     def test_existing_official_name_template_remains_compatible(self):
-        from hikari_bot.qq_official.output_templates import default, draft
-        from hikari_bot.qq_official.card_actions import card_text
+        from sothis_bot.qq_official.output_templates import default, draft
+        from sothis_bot.qq_official.card_actions import card_text
         info = copy.deepcopy(INFO)
         info['jp_ruby'] = 'はるうらら'
         spec = default('effect.card')
@@ -209,7 +209,7 @@ class PriceTests(unittest.IsolatedAsyncioTestCase):
         catalog = Mock()
         catalog.search.return_value = INFO
         actions = CardActions(catalog, price_backend=backend)
-        from hikari_bot.qq_official.media import NamedFileBot
+        from sothis_bot.qq_official.media import NamedFileBot
         client, pager = NamedFileBot(bot()), ReplyPager(now=lambda: NOW)
         await actions.handle('卡价', '14558127', CONFIG, client, event(), pager)
         self.assertIn('## ', client._request.call_args.args[0].json['markdown']['content'])
@@ -270,7 +270,7 @@ class PriceTests(unittest.IsolatedAsyncioTestCase):
     async def test_version_cache_writes_only_independent_database(self):
         from contextlib import contextmanager
         with tempfile.TemporaryDirectory() as tmp:
-            source, dest = Path(tmp)/'cards.sqlite3', Path(tmp)/'srbs/versions.sqlite3'
+            source, dest = Path(tmp)/'cards.sqlite3', Path(tmp)/'sothis-qq/versions.sqlite3'
             with sqlite3.connect(source) as db:
                 db.execute('CREATE TABLE card_names(card_id INTEGER,language TEXT,normalized TEXT)')
                 db.execute('CREATE TABLE jhs_cards(card_id INTEGER,jhs_card_id INTEGER)')

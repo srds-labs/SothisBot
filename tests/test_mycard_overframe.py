@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from hikari_bot.services.mycard_archive.overframe import image_card_info
-from hikari_bot.services.mycard_archive.profile import card_image_code
+from sothis_bot.services.mycard_archive.overframe import image_card_info
+from sothis_bot.services.mycard_archive.profile import card_image_code
 
 
 @pytest.mark.parametrize('requested,canonical,temporary,expected', [

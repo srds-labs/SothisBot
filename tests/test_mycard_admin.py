@@ -7,11 +7,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from hikari_bot.services.mycard_archive import admin_auth
-from hikari_bot.services.mycard_archive.admin_auth import AdminAuth, LoginLimited, LoginRejected, password_record
-from hikari_bot.services.mycard_archive.presentation import classify, read_rules
-from hikari_bot.services.mycard_archive.replay import Deck
-from hikari_bot.services.mycard_archive.rule_admin import RuleAdmin, StaleRules
+from sothis_bot.services.mycard_archive import admin_auth
+from sothis_bot.services.mycard_archive.admin_auth import AdminAuth, LoginLimited, LoginRejected, password_record
+from sothis_bot.services.mycard_archive.presentation import classify, read_rules
+from sothis_bot.services.mycard_archive.replay import Deck
+from sothis_bot.services.mycard_archive.rule_admin import RuleAdmin, StaleRules
 
 
 PASSWORD = 'test-only-password'
@@ -83,7 +83,7 @@ def test_pie_center_auth_save_conflict_clear_and_rule_removal(web, root):
 
 @pytest.mark.parametrize('legacy', [False, True])
 def test_manual_deck_admin_auth_edit_and_refresh(web, root, monkeypatch, legacy):
-    from hikari_bot.services.mycard_archive.presentation import deck_url
+    from sothis_bot.services.mycard_archive.presentation import deck_url
     module, client = web
     endpoint = '/mc/admin/api/manual-decks'
     assert client.get(endpoint).status_code == 401
@@ -108,7 +108,7 @@ def test_manual_deck_admin_auth_edit_and_refresh(web, root, monkeypatch, legacy)
     row = saved['decks'][0]
     assert (row['main_count'], row['extra_count'], row['side_count']) == ((40, 0, 0) if legacy else (40, 1, 1))
     if legacy:
-        from hikari_bot.services.mycard_archive.manual_decks import parse_link
+        from sothis_bot.services.mycard_archive.manual_decks import parse_link
         assert parse_link('我的账号', row['link']).main.count(70368879) == 35
     assert client.post(endpoint, json={'revision': saved['revision'], 'id': row['id'],
                                      'player': '修改后的用户名', 'link': None}).status_code == 200
@@ -149,7 +149,7 @@ def test_auth_limits_failed_attempts_and_revokes_session_on_reset(root, monkeypa
 
 @pytest.fixture
 def web(root, monkeypatch):
-    spec = importlib.util.spec_from_file_location('mc_admin_test', Path('hikari_bot/plugins/web/routes/mycard_admin.py'))
+    spec = importlib.util.spec_from_file_location('mc_admin_test', Path('sothis_bot/plugins/web/routes/mycard_admin.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'settings', SimpleNamespace(mycard_archive_dir=root, card_catalog_path=root/'cards.db'))
@@ -393,7 +393,7 @@ def test_representative_search_includes_extra_deck(web, monkeypatch):
 
 @pytest.mark.parametrize('classified', [False, True])
 def test_private_player_history_preserves_manual_changes(web, root, monkeypatch, classified):
-    from hikari_bot.services.mycard_archive.presentation import deck_url
+    from sothis_bot.services.mycard_archive.presentation import deck_url
     module, client = web
     if classified:
         (root / 'deck-rules.json').write_text(json.dumps({'version': 1, 'rules': [
@@ -422,7 +422,7 @@ def test_private_player_history_preserves_manual_changes(web, root, monkeypatch,
 
 
 def test_admin_player_decks_sort_ygopro_without_changing_saved_cards(web, root, monkeypatch):
-    from hikari_bot.services.mycard_archive.presentation import deck_url
+    from sothis_bot.services.mycard_archive.presentation import deck_url
 
     module, client = web
     assert client.post('/mc/admin/api/login', json={'password': PASSWORD}).status_code == 200
@@ -457,7 +457,7 @@ def test_admin_player_decks_sort_ygopro_without_changing_saved_cards(web, root, 
 
 def test_admin_deck_display_uses_official_id_without_rewriting_history(web, root, monkeypatch):
     import hashlib
-    from hikari_bot.services.mycard_archive.presentation import deck_url
+    from sothis_bot.services.mycard_archive.presentation import deck_url
     module, client = web
     info = {100268010: {'id': 99522650, 'temporary_id': '100268010'},
             24203750: {'id': 24203749, 'temporary_id': '101306027'}}

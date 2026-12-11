@@ -7,9 +7,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hikari_bot.services.mycard_front import FrontDecks
-from hikari_bot.qq_official.front_decks import render_front_decks
-from hikari_bot.qq_official.output_templates import default, draft, upgrade_spec
+from sothis_bot.services.mycard_front import FrontDecks
+from sothis_bot.qq_official.front_decks import render_front_decks
+from sothis_bot.qq_official.output_templates import default, draft, upgrade_spec
 
 ROOT = 'front_decks.availability_1ddd1afd'
 
@@ -79,10 +79,10 @@ from unittest.mock import AsyncMock
 sys.path.insert(0,'tests')
 import nonebot
 nonebot.logger.remove();nonebot.init(driver='~aiohttp',_env_file=[],log_level='ERROR')
-from hikari_bot.qq_official.plugin import register
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.services.mycard_front import FrontDecks
+from sothis_bot.qq_official.plugin import register
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.services.mycard_front import FrontDecks
 from test_front_decks_reply import snapshot
 from test_qq_alias_choices import source,messages
 from test_qq_art_markdown import gallery_transport

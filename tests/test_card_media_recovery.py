@@ -3,7 +3,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-from hikari_bot.services import card_media
+from sothis_bot.services import card_media
 from test_card_image_fallback import Response, card_bytes
 
 

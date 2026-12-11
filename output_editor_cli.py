@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from hikari_bot.qq_official.output_templates import Store
+from sothis_bot.qq_official.output_templates import Store
 
 def dispatch(request):
     store=Store();operation=request.get('operation')

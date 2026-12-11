@@ -1,6 +1,6 @@
 HINT = '> 卡名识别有误？可使用 添加别名 卡名 别名 指令为卡片添加别名！'
 import importlib.util
-from hikari_bot.qq_official.output_templates import notice_text
+from sothis_bot.qq_official.output_templates import notice_text
 HINT_MD = notice_text('common.card_name_hint', markdown=True)
 import asyncio
 import io
@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location("hikari_bot.qq_official.qq_pilot_test_" + name,
-                    ROOT / "hikari_bot" / "qq_official" / (name + ".py"))
+    spec = importlib.util.spec_from_file_location("sothis_bot.qq_official.qq_pilot_test_" + name,
+                    ROOT / "sothis_bot" / "qq_official" / (name + ".py"))
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -27,7 +27,7 @@ config = load("config")
 sys.path.insert(0, str(ROOT))
 try:
     commands = load("commands")
-    from hikari_bot.qq_official import pairing
+    from sothis_bot.qq_official import pairing
 finally:
     sys.path.pop(0)
 
@@ -41,10 +41,10 @@ except ImportError:
 
 class ConfigTests(unittest.TestCase):
     def env(self, **extra):
-        return {"HIKARI_QQ_ENABLED": "true", "HIKARI_QQ_APP_ID": "test-app",
-                "HIKARI_QQ_SANDBOX": "false",
-                "HIKARI_QQ_APP_SECRET": "synthetic-secret",
-                "HIKARI_QQ_ALLOWED_USERS": '["opaque-user"]', **extra}
+        return {"SOTHIS_QQ_ENABLED": "true", "SOTHIS_QQ_APP_ID": "test-app",
+                "SOTHIS_QQ_SANDBOX": "false",
+                "SOTHIS_QQ_APP_SECRET": "synthetic-secret",
+                "SOTHIS_QQ_ALLOWED_USERS": '["opaque-user"]', **extra}
 
     def test_disabled_by_default(self):
         with self.assertRaisesRegex(ValueError, "disabled"):
@@ -52,15 +52,15 @@ class ConfigTests(unittest.TestCase):
 
     def test_missing_credentials_do_not_echo_values(self):
         with self.assertRaises(ValueError) as error:
-            config.PilotConfig.from_env(self.env(HIKARI_QQ_APP_SECRET=""))
+            config.PilotConfig.from_env(self.env(SOTHIS_QQ_APP_SECRET=""))
         self.assertNotIn("test-app", str(error.exception))
 
     def test_no_allowlist_refuses_connection(self):
         with self.assertRaisesRegex(ValueError, "allowed"):
-            config.PilotConfig.from_env(self.env(HIKARI_QQ_ALLOWED_USERS="[]"))
+            config.PilotConfig.from_env(self.env(SOTHIS_QQ_ALLOWED_USERS="[]"))
 
     def test_ids_are_opaque_and_scope_separated(self):
-        value = config.PilotConfig.from_env(self.env(HIKARI_QQ_ALLOWED_GROUPS='["opaque-group"]'))
+        value = config.PilotConfig.from_env(self.env(SOTHIS_QQ_ALLOWED_GROUPS='["opaque-group"]'))
         self.assertTrue(value.allows("c2c", "opaque-user"))
         self.assertTrue(value.allows("group_at", "member", "opaque-group"))
         self.assertFalse(value.allows("group_at", "opaque-user", "unlisted-group"))
@@ -72,7 +72,7 @@ class ConfigTests(unittest.TestCase):
     def test_invalid_allowlist_does_not_echo_input(self):
         for raw in ('"private-value"', '[123]', '{"private-value": 1}', 'not-json'):
             with self.assertRaises(ValueError) as error:
-                config.PilotConfig.from_env(self.env(HIKARI_QQ_ALLOWED_USERS=raw))
+                config.PilotConfig.from_env(self.env(SOTHIS_QQ_ALLOWED_USERS=raw))
             self.assertNotIn(raw, str(error.exception))
 
     def test_repr_and_minimum_intents(self):
@@ -87,17 +87,17 @@ class ConfigTests(unittest.TestCase):
 
     def test_sandbox_typo_rejected(self):
         with self.assertRaises(ValueError):
-            config.PilotConfig.from_env(self.env(HIKARI_QQ_SANDBOX="flase"))
+            config.PilotConfig.from_env(self.env(SOTHIS_QQ_SANDBOX="flase"))
 
     def test_environment_choice_is_explicit(self):
         for value in ("", "auto"):
             with self.assertRaisesRegex(ValueError, "SANDBOX"):
-                config.PilotConfig.from_env(self.env(HIKARI_QQ_SANDBOX=value), pairing=True)
+                config.PilotConfig.from_env(self.env(SOTHIS_QQ_SANDBOX=value), pairing=True)
 
     def test_pairing_ignores_business_configuration(self):
         value = config.PilotConfig.from_env(self.env(
-            HIKARI_QQ_ALLOWED_USERS="not-json", HIKARI_QQ_ALLOWED_GROUPS="not-json",
-            HIKARI_QQ_CARD_CATALOG="nonexistent-private-path"), pairing=True)
+            SOTHIS_QQ_ALLOWED_USERS="not-json", SOTHIS_QQ_ALLOWED_GROUPS="not-json",
+            SOTHIS_QQ_CARD_CATALOG="nonexistent-private-path"), pairing=True)
         self.assertFalse(value.users or value.groups)
         self.assertIsNone(value.catalog_path)
 
@@ -255,7 +255,7 @@ class CommandTests(unittest.IsolatedAsyncioTestCase):
         catalog.search.return_value = {"passcode": "00001234", "cn_name": "测试卡",
                                       "text": {"types": "魔法", "desc": "测试效果"}}
         self.assertEqual(await commands.reply_for("卡密 测试卡", catalog), "00001234\n\n" + HINT)
-        from hikari_bot.qq_official.card_actions import card_text
+        from sothis_bot.qq_official.card_actions import card_text
         result = await commands.reply_for("/效果 测试卡", catalog)
         self.assertEqual(result, card_text(catalog.search.return_value))
         self.assertEqual(result.mode, 'markdown')
@@ -324,7 +324,7 @@ class SdkTests(unittest.IsolatedAsyncioTestCase):
     async def test_plugin_filters_scope_and_replies_only_to_source_event(self):
         sys.path.insert(0, str(ROOT))
         try:
-            from hikari_bot.qq_official import plugin
+            from sothis_bot.qq_official import plugin
         finally:
             sys.path.pop(0)
         matcher = SimpleNamespace()
@@ -372,8 +372,8 @@ class StartupTests(unittest.TestCase):
         sys.path.insert(0, str(ROOT))
         try:
             import qq_bot
-            from hikari_bot.qq_official import pairing as live_pairing
-            env = ConfigTests().env(HIKARI_QQ_ALLOWED_USERS="[]")
+            from sothis_bot.qq_official import pairing as live_pairing
+            env = ConfigTests().env(SOTHIS_QQ_ALLOWED_USERS="[]")
             with patch.dict(qq_bot.os.environ, env, clear=True), \
                  patch.object(sys, "argv", ["qq_bot.py", "--pair", "group", "--pair-timeout", "45"]), \
                  patch.object(qq_bot, "initialize") as initialize, \
@@ -409,7 +409,7 @@ class StartupTests(unittest.TestCase):
 class DiagnosticsTests(unittest.TestCase):
     def test_exception_groups_never_format_secret_messages(self):
         from exceptiongroup import ExceptionGroup
-        from hikari_bot.qq_official.diagnostics import exception_metadata
+        from sothis_bot.qq_official.diagnostics import exception_metadata
         class HiddenError(Exception):
             def __str__(self):
                 raise AssertionError("exception text must not be read")
@@ -421,7 +421,7 @@ class DiagnosticsTests(unittest.TestCase):
     def test_sdk_error_only_reports_numeric_status_and_code(self):
         from nonebot.adapters.qq.exception import ActionFailed
         from nonebot.drivers import Response
-        from hikari_bot.qq_official.diagnostics import exception_metadata
+        from sothis_bot.qq_official.diagnostics import exception_metadata
         error = ActionFailed(Response(401, headers={"Authorization": "synthetic-secret"},
             content='{"code":12345,"message":"synthetic-secret","data":"private-user"}'))
         self.assertEqual(exception_metadata(error),

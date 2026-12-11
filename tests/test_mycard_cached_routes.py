@@ -7,16 +7,16 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
-from hikari_bot.core.config import settings as app_settings
+from sothis_bot.core.config import settings as app_settings
 
 
 @pytest.fixture
 def cached_web(tmp_path):
-    source = Path(__file__).parents[1] / 'hikari_bot/plugins/web/routes/mycard.py'
+    source = Path(__file__).parents[1] / 'sothis_bot/plugins/web/routes/mycard.py'
     spec = importlib.util.spec_from_file_location('mc_cached_routes_test', source)
     module = importlib.util.module_from_spec(spec)
     settings = replace(app_settings, mycard_archive_dir=tmp_path, card_catalog_path=tmp_path / 'cards.sqlite3')
-    with patch('hikari_bot.core.config.settings', settings):
+    with patch('sothis_bot.core.config.settings', settings):
         spec.loader.exec_module(module)
     app = FastAPI()
     app.include_router(module.router)

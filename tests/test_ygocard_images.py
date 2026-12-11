@@ -6,7 +6,7 @@ from io import BytesIO
 from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
-from hikari_bot.services import ygocard
+from sothis_bot.services import ygocard
 
 
 @pytest.fixture(autouse=True)
@@ -124,7 +124,7 @@ def test_blank_cache_and_primary_are_replaced_by_real_backup(monkeypatch, tmp_pa
 
 
 def test_failed_sources_never_cache_placeholder_and_next_call_recovers(monkeypatch, tmp_path):
-    from hikari_bot.services.card_image_cache import _UNKNOWN
+    from sothis_bot.services.card_image_cache import _UNKNOWN
     placeholder = BytesIO()
     Image.frombytes('RGB', (8, 8), _UNKNOWN).save(placeholder, format='PNG')
     unknown = placeholder.getvalue()

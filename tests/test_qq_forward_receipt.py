@@ -1,4 +1,4 @@
-from hikari_bot.services.qq_forward_receipt import forward_resource
+from sothis_bot.services.qq_forward_receipt import forward_resource
 from nonebot.adapters.onebot.v11.exception import ActionFailed
 
 

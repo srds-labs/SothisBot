@@ -10,8 +10,8 @@ import pytest
 from nonebot.adapters.onebot.v11 import Message
 from nonebot.exception import FinishedException
 
-from hikari_bot.core import commands
-from hikari_bot.services import ygocard
+from sothis_bot.core import commands
+from sothis_bot.services import ygocard
 
 
 @pytest.fixture
@@ -37,8 +37,8 @@ def matchers(monkeypatch):
     monkeypatch.setattr(commands, 'on_cmd', register)
     scheduler = SimpleNamespace(scheduled_job=lambda *args, **kwargs: lambda fn: fn)
     monkeypatch.setitem(sys.modules, 'nonebot_plugin_apscheduler', SimpleNamespace(scheduler=scheduler))
-    monkeypatch.setitem(sys.modules, 'hikari_bot.services.ygodeck', SimpleNamespace(generate_card_list_image=None))
-    spec = importlib.util.spec_from_file_location('test_card_query_adapter', 'hikari_bot/plugins/ygocard_query.py')
+    monkeypatch.setitem(sys.modules, 'sothis_bot.services.ygodeck', SimpleNamespace(generate_card_list_image=None))
+    spec = importlib.util.spec_from_file_location('test_card_query_adapter', 'sothis_bot/plugins/ygocard_query.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return registered

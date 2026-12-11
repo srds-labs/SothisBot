@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-import hikari_bot.features.cardrush.reporting.renderer as renderer_module
-from hikari_bot.features.cardrush.errors import CardrushRenderError
-from hikari_bot.features.cardrush.models import PriceChange
-from hikari_bot.features.cardrush.reporting.renderer import DailyReportRenderer
-from hikari_bot.features.cardrush.reporting.workflow import DailyReportWorkflow
+import sothis_bot.features.cardrush.reporting.renderer as renderer_module
+from sothis_bot.features.cardrush.errors import CardrushRenderError
+from sothis_bot.features.cardrush.models import PriceChange
+from sothis_bot.features.cardrush.reporting.renderer import DailyReportRenderer
+from sothis_bot.features.cardrush.reporting.workflow import DailyReportWorkflow
 
 
 class FakeService:

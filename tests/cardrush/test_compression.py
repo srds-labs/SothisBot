@@ -3,9 +3,9 @@ from io import BytesIO
 import pytest
 from PIL import Image, ImageDraw
 
-import hikari_bot.features.cardrush.reporting.compression as compression
-from hikari_bot.features.cardrush.errors import CardrushRenderError
-from hikari_bot.features.cardrush.reporting.compression import (
+import sothis_bot.features.cardrush.reporting.compression as compression
+from sothis_bot.features.cardrush.errors import CardrushRenderError
+from sothis_bot.features.cardrush.reporting.compression import (
     compress_for_qq,
 )
 

@@ -1,8 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
 
-from hikari_bot.services.mycard_archive import short_links
-from hikari_bot.services.mycard_archive.short_links import ShortLinks
+from sothis_bot.services.mycard_archive import short_links
+from sothis_bot.services.mycard_archive.short_links import ShortLinks
 
 
 def test_parallel_first_queries_and_restart_keep_one_code_per_player(tmp_path):

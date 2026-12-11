@@ -1,9 +1,9 @@
 import hashlib
 import sqlite3
 
-from hikari_bot.services.legacy_identity import LegacyRecords
-from hikari_bot.services.platform import Identity
-from hikari_bot.services.platform_state import PlatformState
+from sothis_bot.services.legacy_identity import LegacyRecords
+from sothis_bot.services.platform import Identity
+from sothis_bot.services.platform_state import PlatformState
 
 
 def test_verified_link_reads_current_legacy_record_and_never_inherits_permissions(tmp_path):
@@ -36,7 +36,7 @@ def test_verified_link_reads_current_legacy_record_and_never_inherits_permission
 
 def test_verified_member_uses_same_binding_without_aliasing_permissions_or_subscriptions(tmp_path):
     import pytest
-    from hikari_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official.config import PilotConfig
     old = tmp_path / 'old.sqlite3'
     with sqlite3.connect(old) as db:
         db.executescript("CREATE TABLE mycard_bindings(qq_id TEXT, username TEXT);"

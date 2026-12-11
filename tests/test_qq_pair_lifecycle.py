@@ -34,8 +34,8 @@ def probe(scenario):
     from nonebot.adapters.qq import Adapter, Bot
     from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreateEvent
     from nonebot.message import handle_event
-    from hikari_bot.qq_official.config import PilotConfig
-    from hikari_bot.qq_official import pairing
+    from sothis_bot.qq_official.config import PilotConfig
+    from sothis_bot.qq_official import pairing
     import qq_bot
     output = io.StringIO()
     sent = []
@@ -57,7 +57,7 @@ def probe(scenario):
                 return
             info = self.qq_config.qq_bots[0]
             bot = Bot(self, info.id, info)
-            data = {"id": "synthetic-message", "content": "hikari-pair OFFLINE-ONLY",
+            data = {"id": "synthetic-message", "content": "sothis-pair OFFLINE-ONLY",
                     "timestamp": "2026-10-12T00:00:00Z"}
             if scenario == "group":
                 data.update(group_id="synthetic-group", group_openid="synthetic-group",
@@ -108,9 +108,9 @@ def probe(scenario):
     assert not blocked and not sent
     assert "SYNTHETIC-SECRET-MUST-NOT-LEAK" not in text
     assert "synthetic-secret" not in text
-    assert "hikari_bot.core.config" not in sys.modules
-    assert "hikari_bot.qq_official.plugin" not in sys.modules
-    assert not any(n.startswith("hikari_bot.plugins") for n in sys.modules)
+    assert "sothis_bot.core.config" not in sys.modules
+    assert "sothis_bot.qq_official.plugin" not in sys.modules
+    assert not any(n.startswith("sothis_bot.plugins") for n in sys.modules)
     expected = {"c2c": 0, "group": 0, "timeout": 2, "initialize_error": 1,
                 "sdk_config_error": 1,
                 "shutdown_exception": 3, "shutdown_logged_error": 3}[scenario]

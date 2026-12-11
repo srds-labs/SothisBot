@@ -15,9 +15,9 @@ from nonebot.adapters.qq import Bot
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreateEvent
 from nonebot.adapters.qq.exception import ActionFailed, NetworkError
 from nonebot.drivers import Response, URL
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.preview import build_preview, handle_preview
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.preview import build_preview, handle_preview
 
 NOW = datetime.now(timezone.utc)
 INFO = {"id": 14558127, "cn_name": "灰流丽", "jp_name": "灰流うらら",
@@ -98,7 +98,7 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("304003", payload["content"])
         self.assertIn("已改用普通文字", payload["content"])
         self.assertTrue(payload["content"].endswith(INFO["text"]["desc"]))
-        from hikari_bot.services.card_text import format_card_effect
+        from sothis_bot.services.card_text import format_card_effect
         self.assertTrue(payload["content"].endswith(format_card_effect(INFO)))
         self.assertIn("304003", output)
         self.assertIn("text_fallback_api_accepted", output)
@@ -136,14 +136,14 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("local_plain_text", output)
 
     def test_plain_pendulum_keeps_original_symbols_and_separator(self):
-        from hikari_bot.services.card_text import format_card_effect
+        from sothis_bot.services.card_text import format_card_effect
         info = copy.deepcopy(INFO)
         info['text']['pdesc'] = '①：原文 * 与 # 不应被删除。'
         _, plain, _ = build_preview(info, 'only-user')
         self.assertEqual(plain, format_card_effect(info))
 
     async def test_plugin_routes_preview_without_changing_default_queries(self):
-        from hikari_bot.qq_official import plugin
+        from sothis_bot.qq_official import plugin
         matcher = SimpleNamespace()
         def handle():
             def keep(function):

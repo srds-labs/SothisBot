@@ -1,13 +1,13 @@
 import re
 from pathlib import Path
 
-from hikari_bot.features.cardrush.models import PriceChange
-from hikari_bot.features.cardrush.reporting.html import (
+from sothis_bot.features.cardrush.models import PriceChange
+from sothis_bot.features.cardrush.reporting.html import (
     render_daily_report_html,
 )
 
 _CSS_PATH = Path(
-    "hikari_bot/features/cardrush/reporting/templates/"
+    "sothis_bot/features/cardrush/reporting/templates/"
     "daily_report.css"
 )
 

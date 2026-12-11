@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 module_path = Path(
-    "hikari_bot/plugins/monitors/cardrush_delivery.py"
+    "sothis_bot/plugins/monitors/cardrush_delivery.py"
 )
 spec = importlib.util.spec_from_file_location(
     "cardrush_test_delivery",

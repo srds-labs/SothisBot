@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
-from hikari_bot.services.mycard_archive.card_stats import card_usage
-from hikari_bot.services.mycard_archive.replay import Deck
+from sothis_bot.services.mycard_archive.card_stats import card_usage
+from sothis_bot.services.mycard_archive.replay import Deck
 
 
 def version(main=(), side=(), extra=()):

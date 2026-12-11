@@ -1,5 +1,5 @@
 const pending=new Map();
-const prefix='__hikariJhs'+Date.now()+'_';
+const prefix='__sothisJhs'+Date.now()+'_';
 let runtime=null,CB=null,nextJob=1;
 function evalCode(code,jobId,kind){
   Java.perform(function(){const cb=CB.$new();cb.jobId.value=jobId;cb.kind.value=kind;runtime.evaluateJavascript(code,cb);});
@@ -20,7 +20,7 @@ rpc.exports={
     const retained=[];
     let settled=false,discoveryTimer=null;
     const deadline=setTimeout(()=>{settled=true;clearTimeout(discoveryTimer);reject(new Error('target context not ready'));},15000);
-    CB=Java.registerClass({name:'org.hikaribot.jhs.Callback'+Date.now(),implements:[Java.use('android.webkit.ValueCallback')],fields:{jobId:'int',kind:'int'},methods:{onReceiveValue:function(v){
+    CB=Java.registerClass({name:'org.sothisbot.jhs.Callback'+Date.now(),implements:[Java.use('android.webkit.ValueCallback')],fields:{jobId:'int',kind:'int'},methods:{onReceiveValue:function(v){
       let result;try{result=JSON.parse(String(v));}catch(_){return;}
       const id=this.jobId.value,kind=this.kind.value;
       if(kind===0){if(!settled&&result&&result.target){runtime=retained[id];settled=true;clearTimeout(deadline);clearTimeout(discoveryTimer);resolve({ready:true,pid:Process.id});}return;}

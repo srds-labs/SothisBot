@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from hikari_bot.services.mycard_archive.account_admin import StaleAccounts, finish_change
-from hikari_bot.services.mycard_archive.runtime import ArchiveRuntime
-from hikari_bot.services.mycard_archive.spectator import Credentials, CredentialError
+from sothis_bot.services.mycard_archive.account_admin import StaleAccounts, finish_change
+from sothis_bot.services.mycard_archive.runtime import ArchiveRuntime
+from sothis_bot.services.mycard_archive.spectator import Credentials, CredentialError
 from test_mycard_accounts import credential
 from test_mycard_scheduling import ignore, until
 

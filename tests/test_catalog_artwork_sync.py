@@ -6,7 +6,7 @@ import urllib.error
 
 import pytest
 
-from hikari_bot.services.card_catalog import CardCatalog
+from sothis_bot.services.card_catalog import CardCatalog
 from scripts.card_catalog import catalog as cat
 
 

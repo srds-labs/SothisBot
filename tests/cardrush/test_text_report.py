@@ -1,7 +1,7 @@
 from datetime import date
 
-from hikari_bot.features.cardrush.models import PriceChange
-from hikari_bot.features.cardrush.reporting.text import (
+from sothis_bot.features.cardrush.models import PriceChange
+from sothis_bot.features.cardrush.reporting.text import (
     format_daily_report,
     parse_date_arg,
 )

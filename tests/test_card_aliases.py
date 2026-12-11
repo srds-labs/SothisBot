@@ -4,8 +4,8 @@ import sqlite3
 
 import pytest
 
-from hikari_bot.services.card_aliases import add_alias_reply
-from hikari_bot.services.card_catalog import AmbiguousCardName, CardCatalog
+from sothis_bot.services.card_aliases import add_alias_reply
+from sothis_bot.services.card_catalog import AmbiguousCardName, CardCatalog
 from scripts.card_catalog import catalog as importer
 from test_catalog_service import catalog, record
 

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 
-from hikari_bot.services.bilibili_search import exact_videos, search_title, VideoChoices
+from sothis_bot.services.bilibili_search import exact_videos, search_title, VideoChoices
 
 
 TITLE = '你在山东做混的人'
@@ -36,7 +36,7 @@ def test_search_checks_three_pages_and_keeps_all_exact_candidates():
 
 
 def test_manifest_validates_choices_and_search_errors(tmp_path):
-    from hikari_bot.services.link_parser import load_result
+    from sothis_bot.services.link_parser import load_result
     candidates = exact_videos(TITLE, [row(),row('BV1xx411c7mD')])
     payload = [{'kind':'video_choices','title':TITLE,'candidates':candidates}]
     path = tmp_path/'result.json'
@@ -51,9 +51,9 @@ def test_manifest_validates_choices_and_search_errors(tmp_path):
 
 
 def test_card_title_is_only_search_data_and_explicit_url_has_priority():
-    from hikari_bot.qq_official.business import Queries
-    from hikari_bot.qq_official.events import request_from_event
-    from hikari_bot.services.platform import Result
+    from sothis_bot.qq_official.business import Queries
+    from sothis_bot.qq_official.events import request_from_event
+    from sothis_bot.services.platform import Result
     from test_official_shared_video import shared_event, URL
     links = SimpleNamespace(parse=AsyncMock(return_value=Result('downloaded')))
     admin = SimpleNamespace(handle=AsyncMock(return_value=None))
@@ -76,12 +76,12 @@ import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp',_env_file=[],log_level='ERROR')
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.services.platform import Result
-from hikari_bot.services.bilibili_search import VideoChoices
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.services.platform import Result
+from sothis_bot.services.bilibili_search import VideoChoices
 from test_official_shared_video import shared_event
 from test_history_markdown import transport
 from test_qq_alias_choices import messages,click

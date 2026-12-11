@@ -15,13 +15,13 @@ from unittest.mock import AsyncMock, Mock, patch
 from nonebot.adapters.qq import Bot, MessageSegment
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupMessageCreateEvent, GroupAtMessageCreateEvent, InteractionCreateEvent
 
-from hikari_bot.services.platform import Identity, Request, Result, Media, legacy_delivery_status
-from hikari_bot.services.platform_state import PlatformState
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.events import request_from_event, EventGate
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.results import ResultDelivery
-from hikari_bot.qq_official.business import Queries
+from sothis_bot.services.platform import Identity, Request, Result, Media, legacy_delivery_status
+from sothis_bot.services.platform_state import PlatformState
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.events import request_from_event, EventGate
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.results import ResultDelivery
+from sothis_bot.qq_official.business import Queries
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,7 +48,7 @@ def request(text='', kind='c2c', user='u', group='g', id='event'):
 
 
 def test_history_uses_mentioned_member_binding(tmp_path):
-    from hikari_bot.qq_official.commands import is_group_request, parse_command
+    from sothis_bot.qq_official.commands import is_group_request, parse_command
 
     state = PlatformState(tmp_path)
     state.bind(request(kind='group').actor, 'sender-player')
@@ -64,7 +64,7 @@ def test_history_uses_mentioned_member_binding(tmp_path):
         evt = type(evt).model_validate({**evt.model_dump(), 'mentions': mentions})
         req = request_from_event(bot(), evt)
         assert is_group_request(req.text)
-        with patch('hikari_bot.services.mycard_reports.history_report',
+        with patch('sothis_bot.services.mycard_reports.history_report',
                    new_callable=AsyncMock, return_value=Result('report')) as report:
             result = await queries.handle(req, *parse_command(req.text))
             if player:
@@ -93,18 +93,18 @@ def test_history_uses_mentioned_member_binding(tmp_path):
 
 class IdentityTests(unittest.TestCase):
     def test_server_profile_v1_does_not_inherit_admins_and_v2_checks_membership(self):
-        from run_srbs import read_profile, configuration
+        from run_sothis_qq import read_profile, configuration
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            path = home / '.config/srbs/profile.json'
+            path = home / '.config/sothis-qq/profile.json'
             path.parent.mkdir(parents=True)
             credentials = home / 'credentials'
             credentials.mkdir()
-            (credentials / 'srbs-app-id').write_text('app')
-            (credentials / 'srbs-app-secret').write_text('synthetic')
+            (credentials / 'sothis-qq-app-id').write_text('app')
+            (credentials / 'sothis-qq-app-secret').write_text('synthetic')
             data = dict(schema_version=1, allowed_users=['u'], allowed_groups=[], card_catalog='')
             path.write_text(json.dumps(data))
-            self.assertEqual(configuration(home, credentials)['HIKARI_QQ_ADMIN_USERS'], '[]')
+            self.assertEqual(configuration(home, credentials)['SOTHIS_QQ_ADMIN_USERS'], '[]')
             data.update(schema_version=2, verified_admin_users=['u'], receive_non_at=True, allowed_groups=['g'])
             path.write_text(json.dumps(data))
             config = PilotConfig.from_env(configuration(home, credentials))
@@ -148,7 +148,7 @@ class IdentityTests(unittest.TestCase):
 
     def test_new_bindings_and_paused_subscriptions_leave_legacy_bytes_intact(self):
         with tempfile.TemporaryDirectory() as tmp:
-            old = Path(tmp) / 'hikari.db'
+            old = Path(tmp) / 'sothis.db'
             old.write_bytes(b'opaque historical data')
             digest = hashlib.sha256(old.read_bytes()).digest()
             state = PlatformState(Path(tmp) / 'new')
@@ -171,10 +171,10 @@ class IdentityTests(unittest.TestCase):
 
     def test_pure_services_do_not_load_old_settings_or_onebot_plugins(self):
         code = '''import sys
-from hikari_bot.qq_official import plugin
-from hikari_bot.services import price_reports, ygodeck, mycard_reports, translation
-assert 'hikari_bot.core.config' not in sys.modules
-assert not any(x.startswith('hikari_bot.plugins.') for x in sys.modules)
+from sothis_bot.qq_official import plugin
+from sothis_bot.services import price_reports, ygodeck, mycard_reports, translation
+assert 'sothis_bot.core.config' not in sys.modules
+assert not any(x.startswith('sothis_bot.plugins.') for x in sys.modules)
 assert 'nonebot_plugin_parser' not in sys.modules
 assert 'nonebot_plugin_easy_translate' not in sys.modules
 '''
@@ -205,7 +205,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(delivery.has_pending(client, source))
 
     async def test_small_pdf_uses_named_upload_without_unsolicited_send(self):
-        from hikari_bot.qq_official.media import NamedFileBot
+        from sothis_bot.qq_official.media import NamedFileBot
         for kind in ('c2c', 'group'):
             client = bot()
             client._prepare_message = Bot._prepare_message
@@ -276,18 +276,18 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
 
 class BusinessTests(unittest.IsolatedAsyncioTestCase):
     async def test_roundtrip_translation_uses_existing_client_without_plugin_registration(self):
-        from hikari_bot.services.translation import translate
+        from sothis_bot.services.translation import translate
         translator = SimpleNamespace(client=AsyncMock(), translate=AsyncMock(side_effect=[
             SimpleNamespace(text='日本語'), SimpleNamespace(text='回译结果')]))
         factory = Mock(return_value=translator)
-        with patch('hikari_bot.services.translation.translator_type', return_value=factory):
+        with patch('sothis_bot.services.translation.translator_type', return_value=factory):
             self.assertEqual(await translate('中译中', '原文'), '回译结果')
         factory.assert_called_once_with(proxies=None, raise_exception=True)
         self.assertEqual(translator.translate.call_args_list[0].kwargs, {'src': 'zh-cn', 'dest': 'ja'})
         self.assertEqual(translator.translate.call_args_list[1].args, ('日本語',))
 
     async def test_power_requires_explicit_official_admin_and_private_chat(self):
-        from hikari_bot.qq_official.admin import AdminQueries
+        from sothis_bot.qq_official.admin import AdminQueries
         power = AsyncMock()
         config = PilotConfig('app', 'fake', users=frozenset({'u'}), admins=frozenset({'u'}))
         admin = AdminQueries(config, power=power)
@@ -306,7 +306,7 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_power_client_validates_response_with_no_real_side_effects(self):
         import httpx
-        from hikari_bot.services.power import request_action
+        from sothis_bot.services.power import request_action
         seen = []
         def handler(req):
             seen.append(req)
@@ -318,7 +318,7 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
                 await request_action('http://nas.invalid', 'synthetic', 'shutdown', client=client)
 
     async def test_deck_media_failure_and_pdf_overflow_are_explicit(self):
-        from hikari_bot.services.deck_renderer import DeckRenderer
+        from sothis_bot.services.deck_renderer import DeckRenderer
         catalog = Mock()
         catalog.by_id.return_value = {'text': {'types': '怪兽'}}
         renderer = DeckRenderer(catalog, AsyncMock(return_value=None))
@@ -344,7 +344,7 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_firstwin_outage_is_not_reported_as_no_win(self):
         queries = Queries(None)
-        with patch('hikari_bot.services.mycard._api_get', new=AsyncMock(return_value=None)):
+        with patch('sothis_bot.services.mycard._api_get', new=AsyncMock(return_value=None)):
             result = await queries.handle(request(), '首胜查询', 'player')
         self.assertIn('失败', result.text)
         self.assertNotIn('未完成', result.text)
@@ -370,7 +370,7 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('未来', result.text)
 
     async def test_deferred_match_and_admin_commands_never_execute(self):
-        from hikari_bot.qq_official.availability import unavailable_reply
+        from sothis_bot.qq_official.availability import unavailable_reply
         for command in ('比赛签到', '退赛', '环境统计'):
             self.assertIn('暂缓', unavailable_reply(command, command))
             self.assertIsNone(await Queries(None).handle(request(command), command, ''))
@@ -380,8 +380,8 @@ class BusinessTests(unittest.IsolatedAsyncioTestCase):
 
 class PriceTests(unittest.IsolatedAsyncioTestCase):
     async def test_read_only_history_and_daily_report_cannot_modify_database(self):
-        from hikari_bot.features.cardrush.read_only import ReadOnlyPrices
-        from hikari_bot.services.price_reports import PriceReports
+        from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
+        from sothis_bot.services.price_reports import PriceReports
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'prices.db'
             with sqlite3.connect(path) as db:
@@ -405,7 +405,7 @@ class PriceTests(unittest.IsolatedAsyncioTestCase):
 
 class ParserTests(unittest.IsolatedAsyncioTestCase):
     async def test_worker_does_not_start_driver_or_import_plugins_in_parent(self):
-        from hikari_bot.services.link_parser import LinkParser
+        from sothis_bot.services.link_parser import LinkParser
         result = await LinkParser().parse('https://example.com/unsupported')
         self.assertEqual(result, Result())
         for kind in ('c2c', 'group'):
@@ -418,7 +418,7 @@ class ParserTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('正确的 BV', invalid.media[0])
 
     async def test_manifest_rejects_path_escape_and_preserves_media(self):
-        from hikari_bot.services.link_parser import load_result
+        from sothis_bot.services.link_parser import load_result
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'video').write_bytes(b'video')
@@ -433,7 +433,7 @@ class ParserTests(unittest.IsolatedAsyncioTestCase):
 
 class CallbackGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_duplicate_callback_executes_once_and_foreign_handle_is_rejected(self):
-        from hikari_bot.qq_official.callbacks import CallbackController, Action
+        from sothis_bot.qq_official.callbacks import CallbackController, Action
         config = PilotConfig('app', 'fake', users=frozenset({'u', 'u2'}))
         process = AsyncMock()
         controller = CallbackController(config, process)
@@ -460,7 +460,7 @@ class CallbackGatewayTests(unittest.IsolatedAsyncioTestCase):
         process.assert_awaited_once()
 
     def test_c2c_callbacks_keep_ownership_with_group_scope_enabled(self):
-        from hikari_bot.qq_official.callbacks import CallbackController
+        from sothis_bot.qq_official.callbacks import CallbackController
         config = PilotConfig('app', 'fake', users=frozenset({'u', 'u2'}), groups=frozenset({'g'}))
         controller = CallbackController(config, AsyncMock())
         source = InteractionCreateEvent.model_construct(type=11, application_id='app', chat_type=2,
@@ -471,13 +471,13 @@ class CallbackGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(controller.trusted(bot(), source.model_copy(update={'application_id': 'other'})))
 
     async def test_gateway_idle_timeout_is_bounded_and_socket_remains_sdk_owned(self):
-        from hikari_bot.qq_official.gateway import heartbeat_deadline, GatewaySocket
+        from sothis_bot.qq_official.gateway import heartbeat_deadline, GatewaySocket
         self.assertEqual(heartbeat_deadline(45000), 100)
         with self.assertRaises(ValueError):
             heartbeat_deadline(0)
         inner = SimpleNamespace(receive=AsyncMock(side_effect=TimeoutError), send=AsyncMock())
         socket = GatewaySocket(inner)
-        with patch('hikari_bot.qq_official.gateway.telemetry') as report, self.assertRaises(TimeoutError):
+        with patch('sothis_bot.qq_official.gateway.telemetry') as report, self.assertRaises(TimeoutError):
             await socket.receive()
         self.assertEqual(report.call_args.args[0], 'receive_timeout')
         self.assertIs(socket.send, inner.send)
@@ -485,10 +485,10 @@ class CallbackGatewayTests(unittest.IsolatedAsyncioTestCase):
 
 def test_joined_group_access_is_explicit_and_does_not_grant_private_or_admin_access():
     import pytest
-    from hikari_bot.qq_official.config import PilotConfig
-    env = dict(HIKARI_QQ_ENABLED='true', HIKARI_QQ_SANDBOX='false',
-               HIKARI_QQ_APP_ID='app', HIKARI_QQ_APP_SECRET='synthetic',
-               HIKARI_QQ_ACCEPT_JOINED_GROUPS='true')
+    from sothis_bot.qq_official.config import PilotConfig
+    env = dict(SOTHIS_QQ_ENABLED='true', SOTHIS_QQ_SANDBOX='false',
+               SOTHIS_QQ_APP_ID='app', SOTHIS_QQ_APP_SECRET='synthetic',
+               SOTHIS_QQ_ACCEPT_JOINED_GROUPS='true')
     config = PilotConfig.from_env(env)
     assert config.allows('group', 'member', 'new-group')
     assert config.allows('group_at', 'member', 'another-new-group')
@@ -497,20 +497,20 @@ def test_joined_group_access_is_explicit_and_does_not_grant_private_or_admin_acc
     assert not config.admins
     assert not config.groups
     with pytest.raises(ValueError):
-        PilotConfig.from_env({**env, 'HIKARI_QQ_ACCEPT_JOINED_GROUPS': 'maybe'})
+        PilotConfig.from_env({**env, 'SOTHIS_QQ_ACCEPT_JOINED_GROUPS': 'maybe'})
     assert not PilotConfig.from_env(env, pairing=True).accept_joined_groups
 
 
 def test_server_profile_v3_explicit_joined_groups_preserves_old_profiles(tmp_path):
     import pytest
-    from run_srbs import configuration, read_profile
-    from hikari_bot.qq_official.config import PilotConfig
-    path = tmp_path / '.config/srbs/profile.json'
+    from run_sothis_qq import configuration, read_profile
+    from sothis_bot.qq_official.config import PilotConfig
+    path = tmp_path / '.config/sothis-qq/profile.json'
     path.parent.mkdir(parents=True)
     credentials = tmp_path / 'credentials'
     credentials.mkdir()
-    (credentials / 'srbs-app-id').write_text('app')
-    (credentials / 'srbs-app-secret').write_text('synthetic')
+    (credentials / 'sothis-qq-app-id').write_text('app')
+    (credentials / 'sothis-qq-app-secret').write_text('synthetic')
     data = dict(schema_version=3, allowed_users=[], allowed_groups=[], card_catalog='',
                 verified_admin_users=[], receive_non_at=True, accept_joined_groups=True)
     path.write_text(json.dumps(data))

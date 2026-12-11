@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hikari_bot.services.mycard_archive.spectator import Credentials, CredentialError
+from sothis_bot.services.mycard_archive.spectator import Credentials, CredentialError
 
 
 async def save_account(path, username, password, password_file=None):

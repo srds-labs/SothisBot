@@ -15,7 +15,7 @@ class SafeUpdateTests(unittest.TestCase):
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def test_preserves_files_and_stops_on_conflict(self):
-        tree = ast.parse((ROOT / 'hikari_bot/plugins/base.py').read_text(encoding='utf-8'))
+        tree = ast.parse((ROOT / 'sothis_bot/plugins/base.py').read_text(encoding='utf-8'))
         handlers = [n for n in tree.body if isinstance(n, ast.AsyncFunctionDef)
                     and any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute)
                             and isinstance(d.func.value, ast.Name) and d.func.value.id == 'reload'
@@ -53,7 +53,7 @@ class SafeUpdateTests(unittest.TestCase):
                         stub.write_text('#!/bin/sh\nprintf "%s\\n" "' + name + '" >> "$EFFECTS"\nexit 0\n')
                         stub.chmod(0o755)
                     env = {**os.environ, 'PATH': str(bins) + ':' + os.environ['PATH'],
-                           'HOME': str(root), 'HIKARI_BOT_DIR': str(checkout), 'EFFECTS': str(marker)}
+                           'HOME': str(root), 'SOTHIS_BOT_DIR': str(checkout), 'EFFECTS': str(marker)}
                     if entry == 'deploy':
                         result = subprocess.run(['bash', str(ROOT / 'update.sh')], cwd=checkout,
                                                 env=env, capture_output=True)

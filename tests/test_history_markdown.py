@@ -10,11 +10,11 @@ from nonebot.adapters.qq import Bot
 from nonebot.drivers import Response
 
 from test_qq_preview import bot, event, NOW
-from hikari_bot.qq_official.delivery import ReplyPager
-from hikari_bot.qq_official.media import NamedFileBot
-from hikari_bot.qq_official.output_templates import Output
-from hikari_bot.qq_official.results import ResultDelivery
-from hikari_bot.services.platform import Result
+from sothis_bot.qq_official.delivery import ReplyPager
+from sothis_bot.qq_official.media import NamedFileBot
+from sothis_bot.qq_official.output_templates import Output
+from sothis_bot.qq_official.results import ResultDelivery
+from sothis_bot.services.platform import Result
 
 
 def picture():

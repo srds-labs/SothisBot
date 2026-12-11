@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from nonebot.adapters.qq.event import GroupMessageCreateEvent, InteractionCreateEvent
 
-from hikari_bot.qq_official.alias_choices import AliasChoices, PROMPT
-from hikari_bot.qq_official.callbacks import CallbackController
-from hikari_bot.qq_official.config import PilotConfig
-from hikari_bot.qq_official.media import NamedFileBot
+from sothis_bot.qq_official.alias_choices import AliasChoices, PROMPT
+from sothis_bot.qq_official.callbacks import CallbackController
+from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.media import NamedFileBot
 from test_catalog_service import catalog
 from test_history_markdown import transport
 from test_qq_preview import event
@@ -101,7 +101,7 @@ def test_foreign_or_expired_group_button_cannot_run_query(catalog, problem):
         if problem == 'group': changes['group_openid'] = 'other-group'
         if problem == 'app': changes['application_id'] = 'foreign'
         if problem == 'expired': changes['timestamp'] = (datetime.now(timezone.utc)-timedelta(seconds=5)).isoformat()
-        if problem == 'tampered': button['action']['data'] = 'srbs:fake'
+        if problem == 'tampered': button['action']['data'] = 'sothis-qq:fake'
         await controller.handle(NamedFileBot(client), click(button, 'c2c' if problem == 'private' else 'group', **changes))
         if controller.tasks: await asyncio.gather(*controller.tasks)
         processor.assert_not_awaited()
@@ -177,10 +177,10 @@ from unittest.mock import AsyncMock
 sys.path.insert(0,'tests')
 import nonebot
 nonebot.logger.remove(); nonebot.init(driver='~aiohttp',_env_file=[],log_level='ERROR')
-from hikari_bot.qq_official import plugin
-from hikari_bot.qq_official.business import Queries
-from hikari_bot.services.card_catalog import CardCatalog
-from hikari_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official import plugin
+from sothis_bot.qq_official.business import Queries
+from sothis_bot.services.card_catalog import CardCatalog
+from sothis_bot.qq_official.config import PilotConfig
 from test_history_markdown import picture,transport
 from test_qq_alias_choices import source,click,messages
 controllers=[]; factory=plugin.CallbackController
@@ -201,7 +201,7 @@ async def run():
             await handler(client,incoming)
             first=messages(client)[0].json
             button=first['keyboard']['content']['rows'][0]['buttons'][0]
-            from hikari_bot.qq_official.media import NamedFileBot
+            from sothis_bot.qq_official.media import NamedFileBot
             await controller.handle(NamedFileBot(client),click(button,kind,id=f'click-{kind}-{len(controller.seen)}'))
             await asyncio.gather(*controller.tasks)
             sent=messages(client)

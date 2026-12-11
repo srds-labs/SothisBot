@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from hikari_bot.services.mycard_archive.matchups import build_matchups, compact_history, results, timestamp
-from hikari_bot.services.mycard_archive.front_stats import FrontStats
-from hikari_bot.services.mycard_archive.series_stats import SeriesStats
+from sothis_bot.services.mycard_archive.matchups import build_matchups, compact_history, results, timestamp
+from sothis_bot.services.mycard_archive.front_stats import FrontStats
+from sothis_bot.services.mycard_archive.series_stats import SeriesStats
 
 
 NOW = datetime(2026, 10, 16, tzinfo=timezone.utc).timestamp()
@@ -193,7 +193,7 @@ def test_route_only_reads_bytes_and_private_history_stays_private(tmp_path,monke
     from pathlib import Path
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    spec=importlib.util.spec_from_file_location('mc_match_test',Path('hikari_bot/plugins/web/routes/mycard.py'))
+    spec=importlib.util.spec_from_file_location('mc_match_test',Path('sothis_bot/plugins/web/routes/mycard.py'))
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     content=b'{"pairs":[],"effective_matches":0}'
     monkeypatch.setattr(module,'series_stats',SimpleNamespace(read_matchups=lambda:content))

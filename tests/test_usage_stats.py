@@ -5,7 +5,7 @@ import importlib
 import sqlite3
 from types import SimpleNamespace
 
-from hikari_bot.services.usage_stats import UsageStats
+from sothis_bot.services.usage_stats import UsageStats
 
 
 def test_daily_aggregation_dedup_and_no_identifiers(tmp_path):
@@ -44,8 +44,8 @@ def test_matcher_aliases_continuations_permissions_and_failure_isolation(tmp_pat
         nonebot.init(_env_file=None, command_start={''})
     from nonebot.adapters.onebot.v11 import PrivateMessageEvent, GroupMessageEvent
     from nonebot.matcher import Matcher
-    from hikari_bot.core.commands import on_cmd
-    plugin = importlib.import_module('hikari_bot.plugins.usage_stats')
+    from sothis_bot.core.commands import on_cmd
+    plugin = importlib.import_module('sothis_bot.plugins.usage_stats')
     matcher_type = on_cmd('统计测试', aliases={'测试别名'})
     @matcher_type.handle()
     async def handle(event: PrivateMessageEvent):
@@ -90,8 +90,8 @@ def test_real_dispatch_alias_and_multiturn_count_only_once(tmp_path, monkeypatch
     from nonebot.message import handle_event
     from nonebot.matcher import matchers
     from nonebot.params import ArgPlainText
-    from hikari_bot.core.commands import on_cmd
-    plugin = importlib.import_module('hikari_bot.plugins.usage_stats')
+    from sothis_bot.core.commands import on_cmd
+    plugin = importlib.import_module('sothis_bot.plugins.usage_stats')
     sent = []
     async def send(*args, **kwargs):
         sent.append(str(args[1] if len(args) > 1 else kwargs.get('message')))
@@ -133,7 +133,7 @@ def test_real_dispatch_alias_and_multiturn_count_only_once(tmp_path, monkeypatch
 
 def test_beijing_midnight_and_cutover_preserve_old_totals(tmp_path, monkeypatch):
     from datetime import datetime, timezone
-    import hikari_bot.services.usage_stats as module
+    import sothis_bot.services.usage_stats as module
     path = tmp_path / 'usage.sqlite3'
     with closing(sqlite3.connect(path)) as db, db:
         db.executescript("CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO metadata VALUES ('started_at','2026-01-01T00:00:00+00:00'),('schema_version','1'); CREATE TABLE counts(day TEXT,feature TEXT,scope TEXT,count INTEGER); INSERT INTO counts VALUES ('2026-01-01','卡价查询','group',7);")

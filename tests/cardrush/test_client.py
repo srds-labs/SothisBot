@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from hikari_bot.features.cardrush.client import CardrushClient
-from hikari_bot.features.cardrush.errors import CardrushClientError
-from hikari_bot.features.cardrush.models import PriceRecord
+from sothis_bot.features.cardrush.client import CardrushClient
+from sothis_bot.features.cardrush.errors import CardrushClientError
+from sothis_bot.features.cardrush.models import PriceRecord
 
 
 def test_extract_data_returns_typed_price_records():

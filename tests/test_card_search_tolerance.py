@@ -7,7 +7,7 @@ import pytest
 from nonebot.adapters.onebot.v11 import Message
 from nonebot.exception import FinishedException
 
-from hikari_bot.services import ygocard
+from sothis_bot.services import ygocard
 from scripts.card_catalog import catalog as importer
 from test_catalog_service import catalog, record
 from test_ygocard_query import matchers
@@ -81,7 +81,7 @@ def test_price_command_shows_candidates_before_requesting_prices(catalog, monkey
     catalog.add_alias('7000', '小龙')
     monkeypatch.setattr(ygocard, 'catalog', catalog)
     spec = importlib.util.spec_from_file_location('price_tolerance_adapter',
-                                                'hikari_bot/plugins/monitors/cardrush_query.py')
+                                                'sothis_bot/plugins/monitors/cardrush_query.py')
     adapter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adapter)
 
