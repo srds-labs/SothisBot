@@ -14,17 +14,15 @@ from matplotlib.ticker import MaxNLocator, PercentFormatter, ScalarFormatter
 _FONT = FontProperties(fname=str(
     Path(__file__).resolve().parents[1] / 'resources' / 'NotoSansCJKsc-Medium.ttf'))
 _BLUE, _INK, _MUTED = '#2563eb', '#182235', '#8591a4'
-_MIN_MONTH_GAMES = 10
 
 
-def _canvas(title, subtitle, value, detail, *, left=.085, height=450):
-    # 默认 16:9；胜负记录需要多行时增加高度，保持图头距顶端的距离。
-    figure = Figure(figsize=(5, height / 160), dpi=160, facecolor='white')
+def _canvas(title, subtitle, value, detail, *, left=.085):
+    # 16:9 紧凑画布配合大字号，减少 QQ 消息图中的空白。
+    figure = Figure(figsize=(5, 2.8125), dpi=160, facecolor='white')
     FigureCanvasAgg(figure)
 
     def text(x, y, value, size, color, **kwargs):
-        figure.text(x, 1 - (1 - y) * 450 / height, value,
-                    fontproperties=_FONT, fontsize=size, color=color, **kwargs)
+        figure.text(x, y, value, fontproperties=_FONT, fontsize=size, color=color, **kwargs)
 
     # 图片接在 QQ 原生正文下方：图头贴近图片边缘，不跟随坐标轴向内缩进。
     # 用顶端对齐保持不同字号的标题与分数平齐，并减少正文到图头的额外空白。
@@ -41,16 +39,16 @@ def _canvas(title, subtitle, value, detail, *, left=.085, height=450):
     return axes
 
 
-def _trend(axes, scores, start=0):
+def _trend(axes, scores):
     bottom, top = axes.get_ylim()
-    last = start + len(scores) - 1
-    x = list(range(start, last + 1))
-    if len(scores) > 1:
+    last = len(scores) - 1
+    x = list(range(len(scores)))
+    if last:
         rgb = to_rgba(_BLUE)[:3]
         gradient = [[(*rgb, .01 + .21 * i / 255)] for i in range(256)]
-        image = axes.imshow(gradient, extent=[start, last, bottom, top],
+        image = axes.imshow(gradient, extent=[0, last, bottom, top],
                             origin='lower', aspect='auto', zorder=1)
-        area = Polygon([(start, bottom), *zip(x, scores), (last, bottom)],
+        area = Polygon([(0, bottom), *zip(x, scores), (last, bottom)],
                        closed=True, transform=axes.transData)
         image.set_clip_path(area)
     axes.plot(x, scores, color=_BLUE, linewidth=2.2, solid_capstyle='round',
@@ -108,77 +106,35 @@ def draw_history_chart(scores, year, month):
     return _png(axes)
 
 
-def _short_months(axes, months, rates, games, short, height):
-    """标签尽量对齐空档，相邻月份至少留出一个标签宽度，超过四个时换行。"""
-    same_year = months[0][:4] == months[-1][:4]
-    columns = min(4, len(short))
-    for n, i in enumerate(short):
-        row, col = divmod(n, columns)
-        x = (col + .5) / columns
-        if len(short) <= 4 and len(short) < len(months):
-            target = axes.transData.transform((i, 0))[0] / axes.figure.bbox.width
-            left = .125 if col == 0 else previous + .25
-            x = min(.875 - .25 * (columns - col - 1), max(left, target))
-            previous = x
-        month = f'{int(months[i][-2:])} 月' if same_year else months[i][2:].replace('-', '/')
-        # rates 是未截断的月胜率，场次不足 10 时可还原到整数胜场。
-        wins = round(rates[i] * games[i] / 100)
-        axes.figure.text(x, 1 - (110 + row * 46) / height,
-                         f'{month} · {wins} 胜 {games[i] - wins} 负',
-                         ha='center', va='center', fontsize=9, fontproperties=_FONT, color='#536780',
-                         bbox={'boxstyle': 'round,pad=.3', 'fc': '#edf1f7', 'ec': 'none'})
-
-
 def draw_winrate_chart(months, rates, overall_rate, games):
-    """不足 10 场的月份只列胜负；总胜率、总场次和月份数仍包含全部有效对局。"""
+    """折线展示各月胜率，圆点大小表示当月有效场次，虚线与正文共用总胜率。"""
     if not rates:
         return b''
     last = len(rates) - 1
-    short = [i for i, count in enumerate(games) if count < _MIN_MONTH_GAMES]
-    plotted = [i for i, count in enumerate(games) if count >= _MIN_MONTH_GAMES]
-    rows = (len(short) + 3) // 4
-    height = 450 + max(0, rows - 1) * 46 if plotted else 104 + rows * 46
     axes = _canvas('胜率走势', f'{len(rates)} 个月 · {sum(games):,} 场',
-                   f'{overall_rate:.2f}%', '总胜率', left=.105, height=height)
+                   f'{overall_rate:.2f}%', '总胜率', left=.105)
+    low, high = min(rates), max(rates)
+    span = max(high - low, 20)
     padding = max(last * .045, .15)
     axes.set_xlim(-padding, last + padding)
-    if short:
-        _short_months(axes, months, rates, games, short, height)
-        if not plotted:
-            axes.set_visible(False)
-            return _png(axes)
-        axes.set_position([.105, 40 / height, .8825, 280 / height])
-        for i in short:
-            axes.axvspan(i - .37, i + .37, facecolor='#f3f6fa', zorder=0)
-
-    # 总胜率可能落在达标月份的范围外，确保基准线始终可见。
-    visible = [rates[i] for i in plotted]
-    low, high = min(min(visible), overall_rate), max(max(visible), overall_rate)
-    span = max(high - low, 20)
     base = max(0, min(100 - span, (low + high - span) / 2))
     bottom, top = base - span * .12, base + span * 1.12
     ticks = MaxNLocator(nbins=4, steps=[1, 2, 2.5, 5, 10], integer=True).tick_values(base, base + span)
     axes.set_yticks([tick for tick in ticks if 0 <= tick <= 100])
     axes.set_ylim(bottom, top)
     axes.yaxis.set_major_formatter(PercentFormatter(decimals=0))
-    # 横轴保留不足 10 场月份的位置，长历史只抽稀文字。
+    # 长历史仍绘制每月数据，只抽稀横轴文字，保留首末月份。
     intervals = min(last, 4)
     ticks = [round(i * last / intervals) for i in range(intervals + 1)] if last else [0]
     labels = [month[2:].replace('-', '/') for month in months]
     axes.set_xticks(ticks, [labels[i] for i in ticks])
     baseline = dict(color='#7999c9', linewidth=1.2, linestyle=(0, (4, 3)))
-    y = 1 - 66 / height
-    axes.figure.add_artist(Line2D([.845, .9], [y, y], transform=axes.figure.transFigure, **baseline))
+    axes.figure.add_artist(Line2D([.845, .9], [.853, .853], transform=axes.figure.transFigure, **baseline))
     axes.axhline(overall_rate, zorder=2, **baseline)
-    # 每段单独绘制，折线和渐变填充都不跨过未达标的月份。
-    start = 0
-    for end in [*short, len(rates)]:
-        if end > start:
-            _trend(axes, rates[start:end], start)
-        start = end + 1
+    _trend(axes, rates)
     # 面积随场次增加而趋缓，避免极大样本盖住折线。多年记录按点间距缩小圆点。
     scale = min(1, 24 / len(rates))
-    sizes = [(16 + 110 * (games[i] - 1) / (games[i] + 100)) * scale ** 2 for i in plotted]
-    axes.scatter(plotted, visible, s=sizes, color=_BLUE,
+    sizes = [(16 + 110 * (count - 1) / (count + 100)) * scale ** 2 for count in games]
+    axes.scatter(range(len(rates)), rates, s=sizes, color=_BLUE,
                  edgecolor='white', linewidth=scale, zorder=4)
     return _png(axes)
