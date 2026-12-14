@@ -115,28 +115,68 @@ def test_winrate_uses_history_layout_and_sends_one_message(kind, command, monkey
         assert result.text == '## test\\_player\n总场次：4\n总胜率：50.00%\n有对局的月份：2个'
         assert result.text.mode == 'markdown'
         axes, = charts
-        assert [tick.get_text() for tick in axes.get_xticklabels()] == ['25/12', '26/03']
         assert [text.get_text() for text in axes.figure.texts] == [
-            '胜率走势', '2 个月 · 4 场', '50.00%', '总胜率']
-        assert list(axes.lines[0].get_ydata()) == [50, 50]
-        assert axes.lines[0].is_dashed()
-        assert not axes.texts
-        dots, = axes.collections
-        assert dots.get_sizes()[0] > dots.get_sizes()[1] > 0
-        assert axes.lines[-1].get_ydata()[-1] == 100
+            '胜率走势', '2 个月 · 4 场', '50.00%', '总胜率',
+            '25/12 · 1 胜 2 负', '26/03 · 1 胜 0 负']
+        assert not axes.get_visible() and not axes.lines and not axes.collections
         image, = result.images
         with Image.open(BytesIO(image)) as chart:
-            assert chart.size == (800, 450) and chart.format == 'PNG'
+            assert chart.size == (800, 150) and chart.format == 'PNG'
             chart.verify()
         client = transport()
         client.adapter.request.return_value = Response(200, headers={'ETag': hashlib.md5(image).hexdigest()})
         await ResultDelivery(ReplyPager()).send(NamedFileBot(client), event(kind), result)
         message, = [c.args[0].json for c in client._request.call_args_list if c.args[0].url.path.endswith('/messages')]
         assert message['msg_type'] == 2
-        assert message['markdown']['content'] == result.text + '\n\n![历史曲线 #800px #450px](qqbot-media://image/v1/test-token)'
+        assert message['markdown']['content'] == result.text + '\n\n![历史曲线 #800px #150px](qqbot-media://image/v1/test-token)'
         assert client.adapter.request.call_args.args[0].content == image
 
     asyncio.run(run())
+
+
+def test_short_months_split_lines_and_fills_without_changing_totals(monkeypatch, tmp_path):
+    from test_qq_migration import request
+    from sothis_bot.qq_official import output_templates
+    from sothis_bot.qq_official.business import Queries
+    from sothis_bot.services import mycard, mycard_charts
+
+    monkeypatch.setattr(output_templates, 'HOME', tmp_path)
+    months = [(10, 20), (6, 10), (1, 1), (0, 9), (5, 10), (10, 20)]
+    records = [{'winner': 'demo' if j < wins else 'other', 'start_time': f'2026-{i:02}-01T01:00:00Z'}
+               for i, (wins, count) in enumerate(months, 1) for j in range(count)]
+    # 第 4 月另有一场 PT 未变，不应凑够 10 场。
+    records.append(dict(records[31], usernamea='demo', pta=1000, pta_ex=1000))
+    monkeypatch.setattr(mycard, 'fetch_player_history', AsyncMock(return_value=records[::-1]))
+    monkeypatch.setattr(mycard_charts, '_png', lambda axes: axes)
+    result = asyncio.run(Queries(None).handle(request('胜率查询 demo'), '胜率查询', 'demo'))
+    assert result.text == '## demo\n总场次：70\n总胜率：45.71%\n有对局的月份：6个'
+    axes, = result.images
+    assert [t.get_text() for t in axes.figure.texts] == [
+        '胜率走势', '6 个月 · 70 场', '45.71%', '总胜率', '3 月 · 1 胜 0 负', '4 月 · 0 胜 9 负']
+    assert axes.figure.canvas.get_width_height() == (800, 450)
+    baseline, first, second = axes.lines
+    assert baseline.is_dashed() and list(baseline.get_ydata()) == pytest.approx([32 / 70 * 100] * 2)
+    assert list(first.get_xdata()) == [0, 1] and list(first.get_ydata()) == [50, 60]
+    assert list(second.get_xdata()) == [4, 5] and list(second.get_ydata()) == [50, 50]
+    assert [list(image.get_extent()[:2]) for image in axes.images] == [[0, 1], [4, 5]]
+    assert 0 < axes.get_ylim()[0] < 45.71 < axes.get_ylim()[1] < 100
+    dots, = axes.collections
+    assert list(dots.get_offsets()[:, 0]) == [0, 1, 4, 5]
+    assert dots.get_sizes()[0] > dots.get_sizes()[1] > 0
+
+
+def test_one_eligible_month_shows_one_dot_and_all_short_records(monkeypatch):
+    from sothis_bot.services import mycard_charts
+    monkeypatch.setattr(mycard_charts, '_png', lambda axes: axes)
+    months = [f'2026-{i:02}' for i in range(1, 7)]
+    axes = mycard_charts.draw_winrate_chart(months, [0, 0, 100, 0, 0, 0], 40, [3, 3, 10, 3, 3, 3])
+    assert axes.get_ylim()[0] < 40 < 100 < axes.get_ylim()[1]
+    assert len(axes.figure.texts) == 9
+    assert axes.figure.texts[-1].get_text() == '6 月 · 0 胜 3 负'
+    assert axes.figure.texts[-1].get_position()[1] < axes.figure.texts[-2].get_position()[1]
+    assert not axes.images
+    dots, = axes.collections
+    assert dots.get_offsets().tolist() == [[2, 100]]
 
 
 def test_winrate_old_default_upgrades_but_keeps_custom_wording_and_plain_mode(tmp_path, monkeypatch):
