@@ -117,7 +117,7 @@ def test_winrate_uses_history_layout_and_sends_one_message(kind, command, monkey
         axes, = charts
         assert [tick.get_text() for tick in axes.get_xticklabels()] == ['25/12', '26/03']
         assert [text.get_text() for text in axes.figure.texts] == [
-            '胜率走势', '2 个月 · 4 场', '50.00%', '总胜率', '圆点越大，当月场次越多']
+            '胜率走势', '2 个月 · 4 场', '50.00%', '总胜率']
         assert list(axes.lines[0].get_ydata()) == [50, 50]
         assert axes.lines[0].is_dashed()
         assert not axes.texts

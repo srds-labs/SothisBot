@@ -113,8 +113,6 @@ def draw_winrate_chart(months, rates, overall_rate, games):
     last = len(rates) - 1
     axes = _canvas('胜率走势', f'{len(rates)} 个月 · {sum(games):,} 场',
                    f'{overall_rate:.2f}%', '总胜率', left=.105)
-    axes.figure.text(.5, .875, '圆点越大，当月场次越多', ha='center', va='top',
-                     fontproperties=_FONT, fontsize=9, color=_MUTED)
     low, high = min(rates), max(rates)
     span = max(high - low, 20)
     padding = max(last * .045, .15)
