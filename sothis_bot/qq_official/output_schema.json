@@ -91,13 +91,13 @@
         "胜率统计 [用户名]"
       ],
       "status": "已接入",
-      "implementation": "复用原月度胜率与整体胜率统计及图片。",
-      "differences": "身份规则与历史相同；普通单图合发，Markdown 与图片分开发送。",
+      "implementation": "保留总胜率与月度胜率统计，月度曲线与历史 PT 走势使用同一版式。",
+      "differences": "默认以玩家名为标题，统计正文和下方的月度曲线合为一条 Markdown 消息。",
       "qq": "全部分支及本轮自定义 Markdown 待验收。",
       "remaining": "无新增待接入命令；QQ 未验证项以上述记录为准。",
       "coverage": "主要回复、引用段落和错误提示分开列出。点击引用段落可编辑内部字样；主要回复可调整段落及变量顺序。查询数值、第三方原文与图片/PDF内部内容仍由原服务生成。",
       "tests": "模板与实际回复调用链、关联段落的组合预览及兼容性回归；QQ 客户端仍需自行验收。",
-      "updated": "2026-11-16",
+      "updated": "2026-12-14",
       "related": [
         {
           "label": "未绑定时的提示",
@@ -110,7 +110,7 @@
           "key": "paging.request_failed"
         }
       ],
-      "reason": "使用官方身份查询；普通图文由客户端排版，上传图片内嵌 Markdown 尚未接入。",
+      "reason": "与历史一样使用官方图片素材，上传失败不拆分图文。",
       "pending_work": ""
     },
     "passcode": {
@@ -3813,7 +3813,11 @@
     "winrate.mycard_reports_93c4a902": {
       "feature": "winrate",
       "label": "玩家、总场次、总胜率与月份数",
-      "template": "玩家：{user_id}\n总场次：{total_games}\n总胜率：{overall_rate}%\n有对局的月份：{value4}个",
+      "template": "## {user_id}\n总场次：{total_games}\n总胜率：{overall_rate}%\n有对局的月份：{value4}个",
+      "plain_template": "玩家：{user_id}\n总场次：{total_games}\n总胜率：{overall_rate}%\n有对局的月份：{value4}个",
+      "previous_default_templates": [
+        "玩家：{user_id}\n总场次：{total_games}\n总胜率：{overall_rate}%\n有对局的月份：{value4}个"
+      ],
       "fields": {
         "user_id": "MyCard 用户名",
         "total_games": "总场次",
@@ -4123,7 +4127,7 @@
         "content": "3",
         "summary": "3"
       },
-      "mode": "text",
+      "mode": "markdown",
       "source": "sothis_bot/services/mycard_reports.py",
       "note": "这是实际发送的主要回复。可直接修改文字和变量顺序，也可用下方段落的上移/下移调整顺序；点段落名称进入详细编辑。示例不查询真实用户数据。",
       "legacy_template": "{content}",

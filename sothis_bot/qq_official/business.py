@@ -183,7 +183,8 @@ class Queries:
             if not player:
                 return binding_help(command)
             if not match:
-                return await winrate_report(player)
+                from sothis_bot.services.mycard_charts import draw_winrate_chart
+                return await winrate_report(player, draw_chart=draw_winrate_chart)
             now = datetime.now(ZoneInfo("Asia/Shanghai"))
             month = int(match[2]) if match[2] else now.month
             year = int(match[1]) if match[1] else now.year - int(month > now.month)

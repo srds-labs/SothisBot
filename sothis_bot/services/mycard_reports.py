@@ -2,9 +2,7 @@
 from sothis_bot.services.wording import wording
 import calendar
 from datetime import datetime
-from io import BytesIO
 
-import matplotlib.pyplot as plt
 import pytz
 
 from . import mycard as mycard_service
@@ -76,7 +74,38 @@ async def history_report(user_id, month, year):
     return Result(wording('history.mycard_reports_body_2fe0148e', '{content}', {'content': result_message, **parts}))
 
 
-async def winrate_report(user_id):
+def _legacy_winrate_chart(months, win_rates):
+    """旧入口沿用原来的月度折线图。"""
+    from io import BytesIO
+    import matplotlib.pyplot as plt
+
+    month_labels = [f"{year[-2:]}/{int(month)}" for year, month in (key.split('-') for key in months)]
+    plt.figure(figsize=(12, 6))
+
+    plt.plot(range(len(win_rates)), win_rates, marker='o', linestyle='-', color='b', linewidth=2, markersize=6)
+
+    plt.ylim(0, 100)  # 胜率范围0-100%
+    plt.grid(True, alpha=0.3)
+
+    plt.xticks(range(len(month_labels)), month_labels, rotation=45, ha='right')
+
+    for i, rate in enumerate(win_rates):
+        plt.text(i, rate + 2, f"{rate:.1f}%", ha='center', va='bottom', fontsize=9)
+
+    avg_rate = sum(win_rates) / len(win_rates)
+    plt.axhline(y=avg_rate, color='r', linestyle='--', alpha=0.7, label=f'avg: {avg_rate:.1f}%')
+    plt.legend()
+
+    plt.tight_layout()
+
+    buf = BytesIO()
+    plt.savefig(buf, format="png", bbox_inches='tight', dpi=150)
+    buf.seek(0)  # 将文件指针移到开始位置
+    plt.close()
+    return buf.getvalue()
+
+
+async def winrate_report(user_id, *, draw_chart=_legacy_winrate_chart):
     records = await mycard_service.fetch_player_history(user_id)
     if records == None:
         return Result(wording('winrate.mycard_reports_b98c4ab7', '查询失败，请稍后重试', {}))
@@ -97,20 +126,9 @@ async def winrate_report(user_id):
         if record['winner'] == user_id:
             monthly_data[month_key]['wins'] += 1
 
-    # 排序月份并计算胜率
-    sorted_months = sorted(monthly_data.keys())
-    win_rates = []
-    month_labels = []
-
-    for month_key in sorted_months:
-        total_games = monthly_data[month_key]['total']
-        wins = monthly_data[month_key]['wins']
-        win_rate = (wins * 100.0 / total_games) if total_games > 0 else 0.0
-
-        win_rates.append(win_rate)
-        # 格式化月份标签
-        year, month = month_key.split('-')
-        month_labels.append(f"{year[-2:]}/{int(month)}")
+    sorted_months = sorted(monthly_data)
+    win_rates = [monthly_data[key]['wins'] * 100.0 / monthly_data[key]['total']
+                 for key in sorted_months]
 
     total_wins = len([record for record in valid_records if record['winner'] == user_id])
     total_games = len(valid_records)
@@ -118,40 +136,5 @@ async def winrate_report(user_id):
 
     result_message = wording('winrate.mycard_reports_93c4a902', '玩家：{user_id}\n总场次：{total_games}\n总胜率：{overall_rate}%\n有对局的月份：{value4}个', {'user_id': user_id, 'total_games': total_games, 'overall_rate': f'{overall_rate:.2f}', 'value4': len(sorted_months)})
 
-    # 生成胜率曲线图
-    if len(win_rates) > 0:
-        plt.figure(figsize=(12, 6))
-
-        # 绘制胜率曲线
-        plt.plot(range(len(win_rates)), win_rates, marker='o', linestyle='-', color='b', linewidth=2, markersize=6)
-
-        # 设置图表
-        plt.ylim(0, 100)  # 胜率范围0-100%
-        #plt.ylabel("胜率 (%)", fontsize=12)
-        #plt.xlabel("月份", fontsize=12)
-        #plt.title(f"{user_id} 月度胜率统计", fontsize=14, fontweight='bold')
-        plt.grid(True, alpha=0.3)
-
-        # 设置x轴标签
-        plt.xticks(range(len(month_labels)), month_labels, rotation=45, ha='right')
-
-        # 在数据点上显示胜率值
-        for i, rate in enumerate(win_rates):
-            plt.text(i, rate + 2, f"{rate:.1f}%", ha='center', va='bottom', fontsize=9)
-
-        # 添加平均线
-        avg_rate = sum(win_rates) / len(win_rates)
-        plt.axhline(y=avg_rate, color='r', linestyle='--', alpha=0.7, label=f'avg: {avg_rate:.1f}%')
-        plt.legend()
-
-        plt.tight_layout()
-
-        # 保存图表到内存中的二进制流
-        buf = BytesIO()
-        plt.savefig(buf, format="png", bbox_inches='tight', dpi=150)
-        buf.seek(0)  # 将文件指针移到开始位置
-        plt.close()
-
-        return Result(wording('winrate.mycard_reports_body_2fe0148e', '{content}', {'content': result_message}), (buf.getvalue(),))
-
-    return Result(wording('winrate.mycard_reports_body_2fe0148e', '{content}', {'content': result_message}))
+    images = (draw_chart(sorted_months, win_rates),) if win_rates else ()
+    return Result(wording('winrate.mycard_reports_body_2fe0148e', '{content}', {'content': result_message}), images)

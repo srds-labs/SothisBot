@@ -82,6 +82,97 @@ def test_history_markdown_and_chart_are_one_verified_message(kind):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('kind,command', [('c2c', '胜率查询'), ('group', '胜率统计')])
+def test_winrate_uses_history_layout_and_sends_one_message(kind, command, monkeypatch, tmp_path):
+    from test_qq_migration import request
+    from sothis_bot.qq_official import output_templates
+    from sothis_bot.qq_official.business import Queries
+    from sothis_bot.services import mycard, mycard_charts
+
+    monkeypatch.setattr(output_templates, 'HOME', tmp_path)
+    player = 'test_player'
+    # 开局北京时间归月，跳过没有对局的月份和 PT 未变的对局。
+    records = [
+        {'winner': player, 'start_time': '2026-02-28T17:00:00Z'},
+        {'winner': 'other', 'start_time': '2025-12-02T00:00:00Z'},
+        {'winner': player, 'start_time': '2026-01-02T00:00:00Z',
+         'usernamea': player, 'pta': 1000, 'pta_ex': 1000},
+        {'winner': 'other', 'start_time': '2025-12-01T00:00:00Z'},
+        {'winner': player, 'start_time': '2025-12-03T00:00:00Z'},
+    ]
+    monkeypatch.setattr(mycard, 'fetch_player_history', AsyncMock(return_value=records))
+    charts = []
+    save = mycard_charts._png
+
+    def capture(axes):
+        charts.append(axes)
+        return save(axes)
+
+    monkeypatch.setattr(mycard_charts, '_png', capture)
+
+    async def run():
+        result = await Queries(None).handle(request(f'{command} {player}', kind), command, player)
+        assert result.text == '## test\\_player\n总场次：4\n总胜率：50.00%\n有对局的月份：2个'
+        assert result.text.mode == 'markdown'
+        axes, = charts
+        assert [tick.get_text() for tick in axes.get_xticklabels()] == ['25/12', '26/03']
+        assert [text.get_text() for text in axes.figure.texts] == [
+            '胜率走势', '2 个月 · 月均 66.67%', '100.00%', '2026 年 3 月']
+        image, = result.images
+        with Image.open(BytesIO(image)) as chart:
+            assert chart.size == (800, 450) and chart.format == 'PNG'
+            chart.verify()
+        client = transport()
+        client.adapter.request.return_value = Response(200, headers={'ETag': hashlib.md5(image).hexdigest()})
+        await ResultDelivery(ReplyPager()).send(NamedFileBot(client), event(kind), result)
+        message, = [c.args[0].json for c in client._request.call_args_list if c.args[0].url.path.endswith('/messages')]
+        assert message['msg_type'] == 2
+        assert message['markdown']['content'] == result.text + '\n\n![历史曲线 #800px #450px](qqbot-media://image/v1/test-token)'
+        assert client.adapter.request.call_args.args[0].content == image
+
+    asyncio.run(run())
+
+
+def test_winrate_old_default_upgrades_but_keeps_custom_wording_and_plain_mode(tmp_path, monkeypatch):
+    from sothis_bot.qq_official import output_templates as templates
+
+    monkeypatch.setattr(templates, 'HOME', tmp_path)
+    key = 'winrate.mycard_reports_93c4a902'
+    root = 'winrate.mycard_reports_body_2fe0148e'
+    old = templates.default(key)
+    old['template'] = templates.SCHEMA['states'][key]['plain_template']
+    assert templates.upgrade_spec(key, old) == templates.default(key)
+    custom = {**old, 'template': '选手 {user_id} · {overall_rate}%'}
+    assert templates.upgrade_spec(key, custom) == custom
+    with templates.draft(root, {**templates.default(root), 'mode': 'text'}):
+        values = templates.SCHEMA['states'][key]['samples']
+        assert templates.present(key, values) == old['template'].format_map(values)
+
+
+@pytest.mark.parametrize('rates', [[0], [100], [50, 50], [0, 100, 40] * 24])
+def test_winrate_ticks_stay_readable_for_sparse_and_long_histories(rates, monkeypatch):
+    from sothis_bot.services import mycard_charts
+    months = [f'{2020 + i // 12}-{i % 12 + 1:02}' for i in range(len(rates))]
+    monkeypatch.setattr(mycard_charts, '_png', lambda axes: axes)
+    axes = mycard_charts.draw_winrate_chart(months, rates)
+    assert len(axes.get_xticks()) <= 5
+    assert axes.get_xticks()[0] == 0 and axes.get_xticks()[-1] == len(rates) - 1
+    assert all(0 <= tick <= 100 for tick in axes.get_yticks() if axes.get_ylim()[0] <= tick <= axes.get_ylim()[1])
+    assert list(axes.lines[-1].get_ydata()) == rates
+
+
+@pytest.mark.parametrize('records', [None, [], [{'usernamea': 'demo', 'pta': 1000, 'pta_ex': 1000}]])
+def test_winrate_without_effective_matches_has_no_chart(records, monkeypatch, tmp_path):
+    from sothis_bot.qq_official import output_templates
+    from sothis_bot.services import mycard, mycard_reports
+    monkeypatch.setattr(output_templates, 'HOME', tmp_path)
+    monkeypatch.setattr(mycard, 'fetch_player_history', AsyncMock(return_value=records))
+    result = asyncio.run(output_templates.render_outputs(mycard_reports.winrate_report)('demo'))
+    assert result.text and not result.images
+    if records:
+        assert '总场次：0' in result.text and '总胜率：0.00%' in result.text
+
+
 def test_rejected_combined_message_stays_pending_without_split_or_plain_downgrade():
     from nonebot.adapters.qq.exception import ActionFailed
     import json
