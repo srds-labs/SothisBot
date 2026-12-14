@@ -74,7 +74,7 @@ async def history_report(user_id, month, year):
     return Result(wording('history.mycard_reports_body_2fe0148e', '{content}', {'content': result_message, **parts}))
 
 
-def _legacy_winrate_chart(months, win_rates):
+def _legacy_winrate_chart(months, win_rates, _overall_rate):
     """旧入口沿用原来的月度折线图。"""
     from io import BytesIO
     import matplotlib.pyplot as plt
@@ -136,5 +136,5 @@ async def winrate_report(user_id, *, draw_chart=_legacy_winrate_chart):
 
     result_message = wording('winrate.mycard_reports_93c4a902', '玩家：{user_id}\n总场次：{total_games}\n总胜率：{overall_rate}%\n有对局的月份：{value4}个', {'user_id': user_id, 'total_games': total_games, 'overall_rate': f'{overall_rate:.2f}', 'value4': len(sorted_months)})
 
-    images = (draw_chart(sorted_months, win_rates),) if win_rates else ()
+    images = (draw_chart(sorted_months, win_rates, overall_rate),) if win_rates else ()
     return Result(wording('winrate.mycard_reports_body_2fe0148e', '{content}', {'content': result_message}), images)

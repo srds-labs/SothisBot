@@ -52,9 +52,6 @@ def _trend(axes, scores, peak, label):
         image.set_clip_path(area)
     axes.plot(x, scores, color=_BLUE, linewidth=2.2, solid_capstyle='round',
               solid_joinstyle='round', zorder=3)
-    endpoints = [0, last] if last else [0]
-    axes.scatter(endpoints, [scores[i] for i in endpoints],
-                 s=[22, 52] if last else [52], color=_BLUE, edgecolor='white', linewidth=1.5, zorder=4)
     axes.scatter([peak], [scores[peak]], s=58, color=_BLUE,
                  edgecolor='white', linewidth=1.5, zorder=5)
     # 端点峰值向图内对齐；起点恰为最高点时只标一次，避免数字重叠。
@@ -91,6 +88,9 @@ def draw_history_chart(scores, year, month):
     # 最后一场始终可读，且不与相邻的自动刻度挤在一起。
     ticks = [tick for tick in ticks if 0 <= tick < last and last - tick >= max(last * .12, 1)]
     axes.set_xticks(sorted(set([0, *ticks, last])))
+    endpoints = [0, last] if last else [0]
+    axes.scatter(endpoints, [scores[i] for i in endpoints],
+                 s=[22, 52] if last else [52], color=_BLUE, edgecolor='white', linewidth=1.5, zorder=4)
     peak = max(range(len(scores)), key=scores.__getitem__)
     _trend(axes, scores, peak, f'最高 {scores[peak]:.2f}')
     if peak != 0:
@@ -100,15 +100,14 @@ def draw_history_chart(scores, year, month):
     return _png(axes)
 
 
-def draw_winrate_chart(months, rates):
-    """只画有有效对局的月份。月均线按月等权，正文的总胜率按场次计算。"""
+def draw_winrate_chart(months, rates, overall_rate):
+    """月均线按月等权，图头与正文共用按有效场次计算的总胜率。"""
     if not rates:
         return b''
     last = len(rates) - 1
     average = sum(rates) / len(rates)
-    year, month = months[-1].split('-')
     axes = _canvas('胜率走势', f'{len(rates)} 个月 · 月均 {average:.2f}%',
-                   f'{rates[-1]:.2f}%', f'{year} 年 {int(month)} 月', left=.105)
+                   f'{overall_rate:.2f}%', '总胜率', left=.105)
     low, high = min(rates), max(rates)
     span = max(high - low, 20)
     padding = max(last * .045, .15)
@@ -126,8 +125,8 @@ def draw_winrate_chart(months, rates):
     axes.set_xticks(ticks, [labels[i] for i in ticks])
     if low != high:
         axes.axhline(average, color='#91a9cf', linewidth=1, linestyle=(0, (4, 3)), zorder=2)
-    if 2 < len(rates) <= 24:
-        axes.scatter(range(1, last), rates[1:-1], s=20, color=_BLUE,
+    if 1 < len(rates) <= 24:
+        axes.scatter(range(len(rates)), rates, s=20, color=_BLUE,
                      edgecolor='white', linewidth=1, zorder=4)
     peak = rates.index(high)
     label = f'{labels[peak]} 最高 {high:.2f}%' if low != high else f'{high:.2f}%'

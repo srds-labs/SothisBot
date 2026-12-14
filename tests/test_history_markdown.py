@@ -117,7 +117,8 @@ def test_winrate_uses_history_layout_and_sends_one_message(kind, command, monkey
         axes, = charts
         assert [tick.get_text() for tick in axes.get_xticklabels()] == ['25/12', '26/03']
         assert [text.get_text() for text in axes.figure.texts] == [
-            '胜率走势', '2 个月 · 月均 66.67%', '100.00%', '2026 年 3 月']
+            '胜率走势', '2 个月 · 月均 66.67%', '50.00%', '总胜率']
+        assert axes.lines[-1].get_ydata()[-1] == 100
         image, = result.images
         with Image.open(BytesIO(image)) as chart:
             assert chart.size == (800, 450) and chart.format == 'PNG'
@@ -154,7 +155,7 @@ def test_winrate_ticks_stay_readable_for_sparse_and_long_histories(rates, monkey
     from sothis_bot.services import mycard_charts
     months = [f'{2020 + i // 12}-{i % 12 + 1:02}' for i in range(len(rates))]
     monkeypatch.setattr(mycard_charts, '_png', lambda axes: axes)
-    axes = mycard_charts.draw_winrate_chart(months, rates)
+    axes = mycard_charts.draw_winrate_chart(months, rates, sum(rates) / len(rates))
     assert len(axes.get_xticks()) <= 5
     assert axes.get_xticks()[0] == 0 and axes.get_xticks()[-1] == len(rates) - 1
     assert all(0 <= tick <= 100 for tick in axes.get_yticks() if axes.get_ylim()[0] <= tick <= axes.get_ylim()[1])
