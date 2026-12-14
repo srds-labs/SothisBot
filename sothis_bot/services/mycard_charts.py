@@ -6,6 +6,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
+from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon
 from matplotlib.ticker import MaxNLocator, PercentFormatter, ScalarFormatter
 
@@ -38,7 +39,7 @@ def _canvas(title, subtitle, value, detail, *, left=.085):
     return axes
 
 
-def _trend(axes, scores, peak, label):
+def _trend(axes, scores):
     bottom, top = axes.get_ylim()
     last = len(scores) - 1
     x = list(range(len(scores)))
@@ -52,11 +53,15 @@ def _trend(axes, scores, peak, label):
         image.set_clip_path(area)
     axes.plot(x, scores, color=_BLUE, linewidth=2.2, solid_capstyle='round',
               solid_joinstyle='round', zorder=3)
+
+
+def _mark_pt_peak(axes, scores, peak):
+    last = len(scores) - 1
     axes.scatter([peak], [scores[peak]], s=58, color=_BLUE,
                  edgecolor='white', linewidth=1.5, zorder=5)
     # 端点峰值向图内对齐；起点恰为最高点时只标一次，避免数字重叠。
     alignment = 'left' if peak <= last * .25 else 'right' if peak >= last * .75 else 'center'
-    axes.annotate(label, (peak, scores[peak]), xytext=(0, 10),
+    axes.annotate(f'最高 {scores[peak]:.2f}', (peak, scores[peak]), xytext=(0, 10),
                   textcoords='offset points', ha=alignment if last else 'center', va='bottom',
                   fontproperties=_FONT, fontsize=10, color=_BLUE,
                   bbox={'boxstyle': 'round,pad=.25', 'fc': '#eff6ff', 'ec': 'none'}, zorder=6)
@@ -92,7 +97,8 @@ def draw_history_chart(scores, year, month):
     axes.scatter(endpoints, [scores[i] for i in endpoints],
                  s=[22, 52] if last else [52], color=_BLUE, edgecolor='white', linewidth=1.5, zorder=4)
     peak = max(range(len(scores)), key=scores.__getitem__)
-    _trend(axes, scores, peak, f'最高 {scores[peak]:.2f}')
+    _trend(axes, scores)
+    _mark_pt_peak(axes, scores, peak)
     if peak != 0:
         near_start = peak <= last * .35 and scores[peak] - scores[0] < span * .3
         axes.annotate(f'{scores[0]:.2f}', (0, scores[0]), xytext=(2, -15 if near_start else 9),
@@ -100,20 +106,21 @@ def draw_history_chart(scores, year, month):
     return _png(axes)
 
 
-def draw_winrate_chart(months, rates, overall_rate):
-    """月均线按月等权，图头与正文共用按有效场次计算的总胜率。"""
+def draw_winrate_chart(months, rates, overall_rate, games):
+    """折线展示各月胜率，圆点大小表示当月有效场次，虚线与正文共用总胜率。"""
     if not rates:
         return b''
     last = len(rates) - 1
-    average = sum(rates) / len(rates)
-    axes = _canvas('胜率走势', f'{len(rates)} 个月 · 月均 {average:.2f}%',
+    axes = _canvas('胜率走势', f'{len(rates)} 个月 · {sum(games):,} 场',
                    f'{overall_rate:.2f}%', '总胜率', left=.105)
+    axes.figure.text(.5, .875, '圆点越大，当月场次越多', ha='center', va='top',
+                     fontproperties=_FONT, fontsize=9, color=_MUTED)
     low, high = min(rates), max(rates)
     span = max(high - low, 20)
     padding = max(last * .045, .15)
     axes.set_xlim(-padding, last + padding)
     base = max(0, min(100 - span, (low + high - span) / 2))
-    bottom, top = base - span * .12, base + span * 1.25
+    bottom, top = base - span * .12, base + span * 1.12
     ticks = MaxNLocator(nbins=4, steps=[1, 2, 2.5, 5, 10], integer=True).tick_values(base, base + span)
     axes.set_yticks([tick for tick in ticks if 0 <= tick <= 100])
     axes.set_ylim(bottom, top)
@@ -123,12 +130,13 @@ def draw_winrate_chart(months, rates, overall_rate):
     ticks = [round(i * last / intervals) for i in range(intervals + 1)] if last else [0]
     labels = [month[2:].replace('-', '/') for month in months]
     axes.set_xticks(ticks, [labels[i] for i in ticks])
-    if low != high:
-        axes.axhline(average, color='#91a9cf', linewidth=1, linestyle=(0, (4, 3)), zorder=2)
-    if 1 < len(rates) <= 24:
-        axes.scatter(range(len(rates)), rates, s=20, color=_BLUE,
-                     edgecolor='white', linewidth=1, zorder=4)
-    peak = rates.index(high)
-    label = f'{labels[peak]} 最高 {high:.2f}%' if low != high else f'{high:.2f}%'
-    _trend(axes, rates, peak, label)
+    baseline = dict(color='#7999c9', linewidth=1.2, linestyle=(0, (4, 3)))
+    axes.figure.add_artist(Line2D([.845, .9], [.853, .853], transform=axes.figure.transFigure, **baseline))
+    axes.axhline(overall_rate, zorder=2, **baseline)
+    _trend(axes, rates)
+    # 面积随场次增加而趋缓，避免极大样本盖住折线。多年记录按点间距缩小圆点。
+    scale = min(1, 24 / len(rates))
+    sizes = [(16 + 110 * (count - 1) / (count + 100)) * scale ** 2 for count in games]
+    axes.scatter(range(len(rates)), rates, s=sizes, color=_BLUE,
+                 edgecolor='white', linewidth=scale, zorder=4)
     return _png(axes)
