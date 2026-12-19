@@ -20,8 +20,9 @@ SUPPORTED_RUNTIME_SHA256 = {
     '9b9257b9d57c5ebed49b24d7802f6d15de8c2bc896d723f8c994aabad7b0b87c': '8.0.79',
     'a88cb7b86e05eb0b814b6d21b48a49bd05cdc3aa69e17a232d7323eb22a7f395': '8.0.80',
 }
-SESSION_CHECK_INTERVAL = 30
+SESSION_CHECK_INTERVAL = 10
 SESSION_RETRY_INTERVAL = 5
+BLOCKED_RETRY_INTERVAL = 30
 PRICE_CHECK_INTERVAL = 60
 PROGRESS_TIMEOUT = 240
 # 只确认当前 JS 环境可执行且已登录，不调用 cloudRequest，也不返回登录凭据。
@@ -374,7 +375,7 @@ class Worker:
             elif result is True and self.health.get('ok') is True:
                 delay = SESSION_CHECK_INTERVAL
             else:
-                delay = (SESSION_CHECK_INTERVAL if self.health.get('reason') in {
+                delay = (BLOCKED_RETRY_INTERVAL if self.health.get('reason') in {
                     'awaiting_unlock', 'runtime_unsupported', 'connection'
                 } else SESSION_RETRY_INTERVAL)
                 logging.warning('background session retry seconds=%d', delay)

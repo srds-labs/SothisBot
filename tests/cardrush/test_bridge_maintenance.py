@@ -139,7 +139,7 @@ def test_maintenance_retries_quickly_and_retries_busy_check(worker):
             waits.append(seconds)
             return len(waits) == 7
     worker.maintain_session(Stop())
-    assert waits == [30, 5, 5, 5, 5, 30, 1]
+    assert waits == [10, 5, 5, 5, 5, 10, 1]
     assert worker.check_session.call_count == 6
 
 
