@@ -103,6 +103,13 @@ class Phone:
         if self.adb('get-state', check=False) != 'device':
             raise RuntimeError('phone offline')
 
+    def foreground_display(self, action):
+        if action not in {'start', 'refresh', 'stop'}:
+            raise ValueError('unsupported display action')
+        if self.transport == 'ssh':
+            return self.ssh('foreground-display', action)
+        return self.root('/system/bin/sh /data/adb/sothis-jhs/foreground-display.sh ' + action)
+
     def tunnel_generation(self):
         """读取本机 SSH 反向监听的 inode；不建立未认证的探测连接。"""
         address = f'0100007F:{self.port:04X}'

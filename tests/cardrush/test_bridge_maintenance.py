@@ -51,6 +51,44 @@ def test_healthy_session_checks_only_local_js_and_pauses_again(module, worker):
     assert not worker.lock.locked()
 
 
+@pytest.mark.parametrize('keep_foreground,ready', [(True, True), (False, True), (True, False)])
+def test_recovery_keeps_dedicated_phone_foreground_only_after_success(
+        module, monkeypatch, tmp_path, keep_foreground, ready):
+    worker = module.Worker.__new__(module.Worker)
+    worker.keep_foreground = keep_foreground
+    worker.last_failure = 0
+    worker.sleep_file = tmp_path / 'restore-sleep'
+    worker.phone = Mock()
+    worker.phone.user_unlocked.return_value = True
+    worker.phone.locked.return_value = False
+    worker.phone.asleep.return_value = True
+    worker.phone.open_miniapp.return_value = 123
+    worker.phone.identity.return_value = {'pid': 123}
+    worker.phone.root.return_value = next(iter(module.SUPPORTED_RUNTIME_SHA256)) + ' runtime'
+    worker.drop = Mock()
+    worker.save_identity = Mock()
+    worker.java = ''
+    probe, script, session, device, manager = (Mock() for _ in range(5))
+    probe.exports_sync.path.return_value = '/runtime.so'
+    script.exports_sync.init.return_value = {'ready': ready}
+    session.create_script.side_effect = [probe, script]
+    device.attach.return_value = session
+    manager.add_remote_device.return_value = device
+    monkeypatch.setattr(module.frida, 'get_device_manager', lambda: manager, raising=False)
+    if ready:
+        worker.recover()
+    else:
+        with pytest.raises(RuntimeError, match='business context unavailable'):
+            worker.recover()
+    keys = [call.args[-1] for call in worker.phone.adb.call_args_list]
+    assert ('3' not in keys) is (keep_foreground and ready)
+    assert ('223' not in keys) is (keep_foreground and ready)
+    if keep_foreground and ready:
+        assert worker.sleep_file.exists()  # 停用专用模式后仍能恢复之前的息屏状态。
+    else:
+        assert not worker.sleep_file.exists()
+
+
 def test_product_pagination_checks_complete_count_and_identity(worker):
     product = {'id': 4404, 'name': 'EX 复刻版 特典卡', 'version_count': 2, 'sample_version_ids': [1, 2]}
     def query(template, payload):
@@ -83,6 +121,23 @@ def test_running_query_skips_background_check(worker):
         worker.phone.connect.assert_not_called()
         worker.recover.assert_not_called()
         worker.pause_background.assert_not_called()
+
+
+def test_panel_lease_renews_only_for_healthy_session(worker):
+    worker.dark_panel = True
+    assert worker.check_session() is True
+    worker.phone.foreground_display.assert_called_once_with('refresh')
+    worker.phone.foreground_display.reset_mock()
+    worker.phone.connect.side_effect = RuntimeError('offline')
+    assert worker.check_session() is False
+    worker.phone.foreground_display.assert_not_called()
+
+
+def test_panel_failure_preserves_a_working_price_session(worker):
+    worker.dark_panel = True
+    worker.phone.foreground_display.side_effect = RuntimeError('panel unavailable')
+    assert worker.check_session() is True
+    worker.recover.assert_not_called()
 
 
 @pytest.mark.parametrize('failure', ['missing', 'reused_pid', 'logged_out', 'timeout', 'detached'])

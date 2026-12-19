@@ -17,6 +17,8 @@ case "$1:$#" in
     version:1) dumpsys package com.tencent.mm;;
     keyguard:1) dumpsys window policy;;
     power-state:1) dumpsys power;;
+    foreground-display:2)
+        case "$2" in start|refresh|stop) /system/bin/sh /data/adb/sothis-jhs/foreground-display.sh "$2";; *) deny;; esac;;
     activities:1) dumpsys activity activities;;
     user-state:1) am get-started-user-state 0;;
     open-wechat:1) am start -W -n com.tencent.mm/.ui.LauncherUI;;

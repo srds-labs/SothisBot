@@ -108,6 +108,10 @@ def test_ssh_transport_uses_only_restricted_operations(monkeypatch):
     assert phone.adb('exec-out', 'screencap', '-p', binary=True) == b'ready\n'
     phone.root('cat /proc/123/stat')
     assert calls[-1][-1] == 'proc-stat 123'
+    phone.foreground_display('refresh')
+    assert calls[-1][-1] == 'foreground-display refresh'
+    with pytest.raises(ValueError):
+        phone.foreground_display('start; id')
     for command in ['id', 'cat /data/private', 'kill 123; id']:
         with pytest.raises(ValueError):
             phone.root(command)

@@ -84,6 +84,8 @@ class Worker:
         self.directory.mkdir(parents=True, exist_ok=True)
         self.state_file = self.directory / 'phone-session.json'
         self.sleep_file = self.directory / 'restore-sleep'
+        self.keep_foreground = os.getenv('JHS_KEEP_FOREGROUND', '0') == '1'
+        self.dark_panel = self.keep_foreground and os.getenv('JHS_DARK_PANEL', '0') == '1'
         self.session = self.script = self.device = None
         self.identity = None
         self.last_failure = 0.0
@@ -147,6 +149,7 @@ class Worker:
         self.health = {**getattr(self, 'health', {}), 'ok': False,
                        'reason': 'recovering', 'checked_at': time.time()}
         was_locked = was_asleep = None
+        context_ready = False
         sleep_file = getattr(self, 'sleep_file', None)
         started = time.monotonic()
         stage = 'connect'
@@ -206,6 +209,8 @@ class Worker:
             ready_started = time.monotonic()
             if not rpc(self.script.exports_sync.init).get('ready'):
                 raise RuntimeError('business context unavailable')
+            context_ready = True
+            self.maintain_display('start')
             self.session_failure_reason = None
             logging.info('phone context recovered seconds=%.2f readiness_seconds=%.2f',
                          time.monotonic() - started, time.monotonic() - ready_started)
@@ -222,7 +227,7 @@ class Worker:
             self.drop()
             raise
         finally:
-            if was_locked is not None:
+            if was_locked is not None and not (context_ready and getattr(self, 'keep_foreground', False)):
                 # UI 恢复只在会话丢失时运行，保留进入恢复前的锁屏状态。
                 try:
                     self.phone.adb('shell', 'input', 'keyevent', '3')
@@ -236,6 +241,14 @@ class Worker:
                     else:
                         if sleep_file:
                             sleep_file.unlink(missing_ok=True)
+
+    def maintain_display(self, action):
+        if getattr(self, 'dark_panel', False):
+            try:
+                self.phone.foreground_display(action)
+            except Exception:
+                # 显示管理失败不销毁可用的查价会话；手机端租约会恢复面板。
+                logging.warning('foreground display operation unavailable action=%s', action)
 
     def pause_background(self):
         if self.script:
@@ -290,6 +303,7 @@ class Worker:
             logging.info('background session ready recovered=%s seconds=%.2f',
                          recovered, time.monotonic() - started)
             self.session_failure_reason = None
+            self.maintain_display('refresh')
             return True
         except Exception as error:
             logging.warning('background session check failed: %s', type(error).__name__)
@@ -510,6 +524,7 @@ class Worker:
 
     def close(self):
         try:
+            self.maintain_display('stop')
             self.drop()
         finally:
             self.phone.close()
