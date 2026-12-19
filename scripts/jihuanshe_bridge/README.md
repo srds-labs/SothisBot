@@ -118,6 +118,7 @@ JHS_ACCESS_TOKEN=REPLACE_WITH_RANDOM_BRIDGE_SECRET
 - `POST /v1/versions`，JSON `{"name_jp":"原石の皇脈"}`。
 - `POST /v1/prices`，JSON `{"version_ids":[504446]}`，最多 20 个不同正整数。
 - `POST /v1/listings`，JSON `{"card_version_id":504446,"pages":[1,2]}`，每批最多 5 页，页码不超过 100。
+  仅 `pages:[1]` 可选 `prefetch:true`。夜间比价可在同一次手机调用内预取后续页与低价卖家，首页以外最多 5 批，每批最多 5 项，预取预算 3.2 秒。`prefetched_pages`、`prefetched_sellers` 只供本次查价按需复用，可能不完整。仍须逐批校验、补查缺项并在服务端按备注和品相规则计算最低价。
 - `POST /v1/listing-details`，JSON 包含 `card_version_id`、`seller_ids`，每批最多 5 个卖家；只返回卡片标识、出品价格、库存和备注，不返回卖家联系方式。
 
 不要把完整请求头或配置文件写入日志。排障可查看 `journalctl -u jihuanshe-bridge.service`，日志只输出失败类型和查询阶段。

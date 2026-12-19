@@ -77,6 +77,15 @@ def supervise(worker, stop_event):
             return
 
 
+def render_query(template, payload):
+    code = (BASE / template).read_text(encoding='utf-8')
+    if template == 'market.js':
+        for name in ('listings', 'listing-details', 'prefetch'):
+            source = (BASE / (name + '.js')).read_text(encoding='utf-8')
+            code = code.replace('/*' + name + '*/', source)
+    return code.replace('__INPUT__', json.dumps(payload, ensure_ascii=True))
+
+
 class Worker:
     def __init__(self):
         self.phone = Phone()
@@ -401,7 +410,7 @@ class Worker:
                      or 0 <= now - self.operation_started < PROGRESS_TIMEOUT))
 
     def query(self, template: str, payload: dict):
-        code = (BASE / template).read_text(encoding='utf-8').replace('__INPUT__', json.dumps(payload, ensure_ascii=True))
+        code = render_query(template, payload)
         # 最多一次上下文重建，每个会话内最多两次只读请求。
         for generation in range(2):
             try:
@@ -529,12 +538,16 @@ class Worker:
         finally:
             self.phone.close()
 
-    def listings(self, version_id, pages):
-        result = self.query('listings.js', {'card_version_id': version_id, 'pages': pages})
-        return {'pages': result['pages']}
+    def listings(self, version_id, pages, *, prefetch=False):
+        result = self.query('market.js', {'card_version_id': version_id, 'pages': pages, 'prefetch': prefetch})
+        data = {'pages': result['pages']}
+        if prefetch:
+            data['prefetched_pages'] = result.get('prefetched_pages', [])
+            data['prefetched_sellers'] = result.get('prefetched_sellers', [])
+        return data
 
     def listing_details(self, version_id, seller_ids):
-        result = self.query('listing-details.js', {'card_version_id': version_id, 'seller_ids': seller_ids})
+        result = self.query('market.js', {'card_version_id': version_id, 'seller_ids': seller_ids})
         return {'sellers': result['sellers']}
 
 
@@ -618,7 +631,10 @@ def create_server(worker, token, port):
                         raise ValueError('invalid version')
                     if not isinstance(pages, list) or not 1 <= len(pages) <= 5 or not all(type(p) is int and 1 <= p <= 100 for p in pages) or len(set(pages)) != len(pages):
                         raise ValueError('invalid pages')
-                    operation = lambda: worker.listings(version_id, pages)
+                    prefetch = payload.get('prefetch', False)
+                    if type(prefetch) is not bool or (prefetch and pages != [1]):
+                        raise ValueError('invalid prefetch')
+                    operation = lambda: worker.listings(version_id, pages, prefetch=prefetch)
                 elif self.path == '/v1/listing-details':
                     version_id, sellers = payload['card_version_id'], payload['seller_ids']
                     if type(version_id) is not int or not 0 < version_id < 2**53:

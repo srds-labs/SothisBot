@@ -1,14 +1,19 @@
 """使用真实环回 HTTP 验证鉴权及参数边界，不需要连接手机。"""
 import importlib.util
+import json
+import shutil
+import subprocess
 import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 
-def test_bridge_limits_requests_and_preserves_safe_errors(monkeypatch):
+@pytest.fixture
+def bridge(monkeypatch):
     base = Path('scripts/jihuanshe_bridge')
     monkeypatch.setitem(sys.modules, 'frida', SimpleNamespace())
     monkeypatch.setitem(sys.modules, 'frida_tools', SimpleNamespace())
@@ -16,6 +21,11 @@ def test_bridge_limits_requests_and_preserves_safe_errors(monkeypatch):
     spec = importlib.util.spec_from_file_location('bridge_http_test', base / 'worker.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_bridge_limits_requests_and_preserves_safe_errors(bridge):
+    module = bridge
     calls = []
     class Worker:
         lock = threading.Lock()
@@ -24,7 +34,9 @@ def test_bridge_limits_requests_and_preserves_safe_errors(monkeypatch):
             return {'versions': []}
         def prices(self, ids):
             raise RuntimeError('private upstream details must not escape')
-        def listings(self, version_id, pages):
+        def listings(self, version_id, pages, *, prefetch=False):
+            if prefetch:
+                return {'prefetched_pages': []}
             return {'pages': [{'current_page': p, 'entries': []} for p in pages]}
         def listing_details(self, version_id, seller_ids):
             return {'sellers': []}
@@ -61,6 +73,10 @@ def test_bridge_limits_requests_and_preserves_safe_errors(monkeypatch):
             assert client.post('/v1/versions', content='x' * 8193).status_code == 400
             assert client.post('/execute', json=body).status_code == 404
             assert client.post('/v1/listings', json={'card_version_id': 1, 'pages': [1, 2]}).status_code == 200
+            first = {'card_version_id': 1, 'pages': [1], 'prefetch': True}
+            assert client.post('/v1/listings', json=first).json() == {'prefetched_pages': []}
+            for invalid in ({'prefetch': 1}, {'prefetch': 'true'}, {'pages': [2]}, {'pages': [1, 2]}):
+                assert client.post('/v1/listings', json={**first, **invalid}).status_code == 400
             for pages in ([0], [True], [101], [1, 1], list(range(1, 7))):
                 assert client.post('/v1/listings', json={'card_version_id': 1, 'pages': pages}).status_code == 400
             assert client.post('/v1/listing-details', json={'card_version_id': 1, 'seller_ids': [2]}).status_code == 200
@@ -72,3 +88,47 @@ def test_bridge_limits_requests_and_preserves_safe_errors(monkeypatch):
         server.shutdown()
         thread.join(timeout=5)
         server.server_close()
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='需要 Node.js 验证手机脚本')
+def test_market_template(bridge):
+    def run(case, **options):
+        script = bridge.render_query('market.js', {'card_version_id': 7, **options})
+        harness = """
+        const calls=[],getApp=()=>({globalData:{}});
+        function row(id,price=id){
+          return {seller_user_id:id,card_version_id:7,min_price:price,quantity:1,private:'hidden'};
+        }
+        const api={cloudRequest:async ({page,seller_user_id:id})=>{
+          if(page){
+            calls.push('p'+page);
+            const data=page===1?[row(1,50),row(2),row(3)]:[row(1),row(4),row(5),row(6),row(7)];
+            if(mode==='changed' && page===2) data.pop();
+            if(mode==='timeout') Date.now=()=>1e15;
+            const pinned_products=page===1?[row(8,0)]:[];
+            return {result:{data:{data,pinned_products,total:8,current_page:page,last_page:2}}};
+          }
+          calls.push(id);
+          if(mode==='fail' && id===5) throw Error('failure');
+          const item={remark:'日版',price:6,private:'hidden'};
+          return {result:{data:{products:[],default_product:id===1?item:null}}};
+        }};
+        ((require)=>{SCRIPT})(()=>api);
+        setImmediate(()=>console.log(JSON.stringify([calls,globalThis.__codexJhsFastProbe])));
+        """
+        code = 'const mode=' + json.dumps(case) + ';' + harness.replace('SCRIPT', script)
+        output = subprocess.check_output(['node', '-'], input=code.encode(), timeout=8)
+        assert b'hidden' not in output
+        calls, data = json.loads(output)
+        assert data.pop('status') == 'done'
+        return calls, data
+
+    assert run('', pages=[1])[0] == ['p1']
+    assert run('', seller_ids=[3, 1])[0] == [3, 1]
+    for case, expected in [('timeout', []), ('changed', ['p2']), ('fail', ['p2', 8, 1, 2, 3, 4, 5]),
+                           ('ok', ['p2', 8, 1, 2, 3, 4, 5])]:
+        calls, result = run(case, pages=[1], prefetch=True)
+        assert calls == ['p1', *expected]
+        assert len(result['pages']) == 1
+        assert len(result['prefetched_pages']) == int(case != 'timeout')
+        assert len(result['prefetched_sellers']) == {'fail': 5, 'ok': 6}.get(case, 0)
