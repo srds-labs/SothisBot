@@ -1,4 +1,5 @@
 """本机 HTTP → 已授权 OPPO → 集换社会话。接口只接受搜卡名和查版本价。"""
+import asyncio
 import hmac
 import json
 import logging
@@ -6,6 +7,7 @@ import os
 import re
 import signal
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +17,12 @@ import frida
 import frida_tools
 
 from phone import BASE, Phone
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from sothis_bot.features.card_prices.japanese import japanese_minimum
+from sothis_bot.features.card_prices.models import CardVersion
 
 SUPPORTED_RUNTIME_SHA256 = {
     '9b9257b9d57c5ebed49b24d7802f6d15de8c2bc896d723f8c994aabad7b0b87c': '8.0.79',
@@ -84,6 +92,73 @@ def render_query(template, payload):
             source = (BASE / (name + '.js')).read_text(encoding='utf-8')
             code = code.replace('/*' + name + '*/', source)
     return code.replace('__INPUT__', json.dumps(payload, ensure_ascii=True))
+
+
+class PhoneQueue:
+    """普通请求先排队，后台只在无人排队时取锁。健康检查仍使用原来的非阻塞锁。"""
+    def __init__(self, lock):
+        self.lock = lock
+        self.guard = threading.Lock()
+        self.waiters = 0
+
+    def waiting(self):
+        with self.guard:
+            return self.waiters > 0
+
+    def acquire(self, background, timeout=10):
+        if background:
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                with self.guard:
+                    if not self.waiters and self.lock.acquire(blocking=False):
+                        return True
+                time.sleep(.025)
+            return False
+        with self.guard:
+            self.waiters += 1
+        try:
+            return self.lock.acquire(timeout=timeout)
+        finally:
+            with self.guard:
+                self.waiters -= 1
+
+
+class EndPrefetch(Exception):
+    pass
+
+
+def collect_market(version, first, read, waiting, deadline):
+    """复用查价算法规划下一批。只返回原始整批，最终的品相过滤和报价仍在调用端。"""
+    pages, sellers = [], []
+    result = {'pages': first['pages'], 'prefetched_pages': pages, 'prefetched_sellers': sellers}
+
+    async def post(path, payload):
+        if payload.get('pages') == [1]:
+            return first
+        if waiting():
+            result['yielded'] = True
+            raise EndPrefetch
+        if time.monotonic() >= deadline:
+            raise EndPrefetch
+        page_request = path == '/v1/listings'
+        ids = payload['pages' if page_request else 'seller_ids']
+        if not 1 <= len(ids) <= 5 or any(type(i) is not int or not 0 < i < 2**53 for i in ids):
+            raise EndPrefetch
+        data = read(payload)
+        key, field = ('pages', 'current_page') if page_request else ('sellers', 'seller_id')
+        rows = data[key]
+        if len(rows) != len(ids) or {row[field] for row in rows} != set(ids):
+            raise EndPrefetch
+        (pages if page_request else sellers).extend(rows)
+        return data
+
+    try:
+        asyncio.run(japanese_minimum(post, version))
+    except EndPrefetch:
+        pass
+    except Exception as error:
+        logging.warning('market prefetch interrupted: %s', type(error).__name__)
+    return result
 
 
 class Worker:
@@ -409,7 +484,7 @@ class Worker:
                 and (self.operation_started is None
                      or 0 <= now - self.operation_started < PROGRESS_TIMEOUT))
 
-    def query(self, template: str, payload: dict):
+    def query(self, template: str, payload: dict, *, on_ready=None):
         code = render_query(template, payload)
         # 最多一次上下文重建，每个会话内最多两次只读请求。
         for generation in range(2):
@@ -422,6 +497,8 @@ class Worker:
                     rpc(lambda: self.script.exports_sync.lifecycle('resume'))
                     result = rpc(lambda: self.script.exports_sync.query(code))
                     if result.get('status') == 'done':
+                        if on_ready is not None:
+                            return on_ready(result)
                         return result
                     if result.get('status') != 'timeout':
                         raise ValueError('source response unavailable')
@@ -546,12 +623,28 @@ class Worker:
             data['prefetched_sellers'] = result.get('prefetched_sellers', [])
         return data
 
+    def background_listings(self, version, waiting):
+        # 同一版本复用已恢复的手机会话，每批结束后先检查普通用户队列。
+        deadline = time.monotonic() + 15
+
+        def read(payload):
+            code = render_query('market.js', {**payload, 'optional_batch': True})
+            data = rpc(lambda: self.script.exports_sync.query(code))
+            if data.get('status') != 'done':
+                raise EndPrefetch
+            return data
+
+        return self.query('market.js', {'card_version_id': version.id, 'pages': [1]},
+                          on_ready=lambda first: collect_market(version, first, read, waiting, deadline))
+
     def listing_details(self, version_id, seller_ids):
         result = self.query('market.js', {'card_version_id': version_id, 'seller_ids': seller_ids})
         return {'sellers': result['sellers']}
 
 
 def create_server(worker, token, port):
+    queue = PhoneQueue(worker.lock)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -586,6 +679,11 @@ def create_server(worker, token, port):
                     raise ValueError('invalid body')
                 self.connection.settimeout(5)
                 payload = json.loads(self.rfile.read(size))
+                if not isinstance(payload, dict):
+                    raise ValueError('invalid body')
+                background = payload.get('background', False)
+                if type(background) is not bool or (background and self.path not in ('/v1/listings', '/v1/listing-details')):
+                    raise ValueError('invalid priority')
                 partition = payload.get('game_sub_key', 'ocg')
                 if partition not in ('ocg', 'sc'):
                     raise ValueError('invalid game partition')
@@ -634,7 +732,16 @@ def create_server(worker, token, port):
                     prefetch = payload.get('prefetch', False)
                     if type(prefetch) is not bool or (prefetch and pages != [1]):
                         raise ValueError('invalid prefetch')
-                    operation = lambda: worker.listings(version_id, pages, prefetch=prefetch)
+                    if background and prefetch:
+                        number, rarity = payload['number'], payload['rarity']
+                        card_id = payload['card_id']
+                        if (not all(isinstance(v, str) and 1 <= len(v) <= 100 for v in (number, rarity))
+                                or type(card_id) is not int or not 0 < card_id < 2**53):
+                            raise ValueError('invalid version identity')
+                        version = CardVersion(version_id, number, rarity, card_id=card_id)
+                        operation = lambda: worker.background_listings(version, queue.waiting)
+                    else:
+                        operation = lambda: worker.listings(version_id, pages, prefetch=prefetch)
                 elif self.path == '/v1/listing-details':
                     version_id, sellers = payload['card_version_id'], payload['seller_ids']
                     if type(version_id) is not int or not 0 < version_id < 2**53:
@@ -648,7 +755,7 @@ def create_server(worker, token, port):
             except (KeyError, TypeError, ValueError, TimeoutError):
                 self.respond(400, {'error': 'invalid_request'})
                 return
-            if not worker.lock.acquire(timeout=10):
+            if not queue.acquire(background):
                 self.respond(503, {'error': 'busy'})
                 return
             try:

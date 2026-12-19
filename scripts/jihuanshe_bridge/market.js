@@ -18,7 +18,18 @@
     }
     return {pages,...extra};
   }
-  run().then(data=>Object.assign(state,data,{status:'done'}))
+  async function boundedRun(){
+    if(!input.optional_batch||typeof setTimeout!=='function'||typeof clearTimeout!=='function')return run();
+    let timer;
+    try{
+      return await Promise.race([run(),new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error('batch deadline')),2500);
+      })]);
+    }finally{
+      clearTimeout(timer);
+    }
+  }
+  boundedRun().then(data=>Object.assign(state,data,{status:'done'}))
     .catch(()=>Object.assign(state,{status:'error'}));
   return JSON.stringify({status:'started'});
 })()

@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -77,6 +79,9 @@ def test_bridge_limits_requests_and_preserves_safe_errors(bridge):
             assert client.post('/v1/listings', json=first).json() == {'prefetched_pages': []}
             for invalid in ({'prefetch': 1}, {'prefetch': 'true'}, {'pages': [2]}, {'pages': [1, 2]}):
                 assert client.post('/v1/listings', json={**first, **invalid}).status_code == 400
+            for invalid in ({'background': 1}, {'background': True},
+                            {'background': True, 'number': 'A', 'rarity': 'R', 'card_id': True}):
+                assert client.post('/v1/listings', json={**first, **invalid}).status_code == 400
             for pages in ([0], [True], [101], [1, 1], list(range(1, 7))):
                 assert client.post('/v1/listings', json={'card_version_id': 1, 'pages': pages}).status_code == 400
             assert client.post('/v1/listing-details', json={'card_version_id': 1, 'seller_ids': [2]}).status_code == 200
@@ -88,6 +93,65 @@ def test_bridge_limits_requests_and_preserves_safe_errors(bridge):
         server.shutdown()
         thread.join(timeout=5)
         server.server_close()
+
+
+def test_idle_batches_and_foreground_handoff(bridge):
+    version = dict(card_version_id=7, number='A', rarity='R', card_id=3)
+    first = {'pages': [dict(current_page=1, last_page=1, total=41, entries=[
+        dict(card_version_id=7, seller_user_id=i, min_price=i, quantity=1) for i in range(1, 42)])]}
+    started = threading.Event()
+    batches = []
+
+    class Worker:
+        lock = threading.Lock()
+        interrupt = False
+
+        def prices(self, ids):
+            return {'prices': ids}
+
+        def background_listings(self, card, waiting):
+            def read(payload):
+                ids = payload['seller_ids']
+                batches.append(ids)
+                if self.interrupt:
+                    started.set()
+                    end = time.monotonic() + 3
+                    while not waiting() and time.monotonic() < end:
+                        time.sleep(.01)
+                return {'sellers': [dict(seller_id=i, number='A', rarity='R', card_id=3,
+                    products=[dict(price=33, remark='日版', quantity=1)] if i == 28 else []) for i in ids]}
+            return bridge.collect_market(card, first, read, waiting, time.monotonic() + 8)
+
+    worker = Worker()
+    server = bridge.create_server(worker, 'synthetic', 0)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        with httpx.Client(base_url=f'http://127.0.0.1:{server.server_port}', trust_env=False,
+                          headers={'Authorization': 'Bearer synthetic'}) as client, ThreadPoolExecutor(1) as pool:
+            def scan():
+                return client.post('/v1/listings', json=dict(version, pages=[1], background=True, prefetch=True)).json()
+            assert len(scan()['prefetched_sellers']) == 32
+            assert len(batches) == 7 and batches[-1] == [31, 32]
+            batches.clear()
+            worker.interrupt = True
+            pending = pool.submit(scan)
+            assert started.wait(2)
+            assert client.post('/v1/prices', json={'version_ids': [7]}).json() == {'prices': [7]}
+            result = pending.result(timeout=4)
+            assert result['yielded'] is True and len(result['prefetched_sellers']) == 5
+            assert batches == [[1, 2, 3, 4, 5]]
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
+def test_expired_background_request_does_not_fetch_more(bridge):
+    card = bridge.CardVersion(1, 'A', 'R')
+    first = {'pages': [dict(current_page=1, last_page=4, total=10, entries=[])]}
+    result = bridge.collect_market(card, first, lambda _: pytest.fail('expired'), lambda: False, 0)
+    assert result == {**first, 'prefetched_pages': [], 'prefetched_sellers': []}
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='需要 Node.js 验证手机脚本')
@@ -125,6 +189,7 @@ def test_market_template(bridge):
 
     assert run('', pages=[1])[0] == ['p1']
     assert run('', seller_ids=[3, 1])[0] == [3, 1]
+    assert run('', seller_ids=[3, 1], optional_batch=True)[0] == [3, 1]
     for case, expected in [('timeout', []), ('changed', ['p2']), ('fail', ['p2', 8, 1, 2, 3, 4, 5]),
                            ('ok', ['p2', 8, 1, 2, 3, 4, 5])]:
         calls, result = run(case, pages=[1], prefetch=True)
