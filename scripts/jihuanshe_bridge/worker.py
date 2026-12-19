@@ -30,6 +30,8 @@ SUPPORTED_RUNTIME_SHA256 = {
     'a88cb7b86e05eb0b814b6d21b48a49bd05cdc3aa69e17a232d7323eb22a7f395': '8.0.80',
 }
 SESSION_CHECK_INTERVAL = 10
+PANEL_IDLE_SECONDS = 20
+PANEL_RELEASE_SECONDS = 6  # 手机端每 5 秒检查一次 stop。
 SESSION_RETRY_INTERVAL = 5
 BLOCKED_RETRY_INTERVAL = 30
 PRICE_CHECK_INTERVAL = 60
@@ -171,6 +173,8 @@ class Worker:
         self.state_file = self.directory / 'phone-session.json'
         self.sleep_file = self.directory / 'restore-sleep'
         self.keep_foreground = os.getenv('JHS_KEEP_FOREGROUND', '0') == '1'
+        self.panel_input = None
+        self.panel_started_at = self.panel_stopped_at = float('-inf')
         self.dark_panel = self.keep_foreground and os.getenv('JHS_DARK_PANEL', '0') == '1'
         self.session = self.script = self.device = None
         self.identity = None
@@ -331,12 +335,44 @@ class Worker:
                             sleep_file.unlink(missing_ok=True)
 
     def maintain_display(self, action):
-        if getattr(self, 'dark_panel', False):
-            try:
-                self.phone.foreground_display(action)
-            except Exception:
-                # 显示管理失败不销毁可用的查价会话；手机端租约会恢复面板。
-                logging.warning('foreground display operation unavailable action=%s', action)
+        if not getattr(self, 'dark_panel', False):
+            return
+        try:
+            if action == 'stop':
+                self.stop_display()
+                return
+            snapshot = self.phone.panel_snapshot(self.identity['pid'])
+            if snapshot is None:
+                if self.panel_input is not None or action == 'start':
+                    self.stop_display()
+                return
+            stamp, idle, stay_on = snapshot
+            # 电源键亮屏不会释放旧监护锁。先让旧监护退出，避免 start 仅续期。
+            if ((self.panel_input is not None and stamp != self.panel_input)
+                    or (action == 'start' and stay_on and self.panel_input is None)):
+                self.stop_display()
+                return
+            now = time.monotonic()
+            if idle < PANEL_IDLE_SECONDS or now - self.panel_stopped_at < PANEL_RELEASE_SECONDS:
+                return
+            # 充电常亮只是间接信号。即使设置本来就是 3，也定期以幂等 start
+            # 接管已退出的监护；存活的监护持有独占锁，不会再次关面板。
+            if self.panel_input is None or not stay_on or now - self.panel_started_at >= 60:
+                self.phone.foreground_display('start')
+                self.panel_input = stamp
+                self.panel_started_at = now
+                logging.info('foreground display start requested')
+            else:
+                self.phone.foreground_display('refresh')
+        except Exception:
+            # 显示管理失败不销毁可用的查价会话；手机端租约会恢复面板。
+            logging.warning('foreground display operation unavailable action=%s', action)
+
+    def stop_display(self):
+        self.phone.foreground_display('stop')
+        self.panel_input = None
+        self.panel_stopped_at = time.monotonic()
+        logging.info('foreground display stop requested')
 
     def pause_background(self):
         if self.script:

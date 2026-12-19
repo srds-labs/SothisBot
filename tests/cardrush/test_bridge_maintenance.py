@@ -31,6 +31,10 @@ def worker(module):
     result.last_scan = result.last_display_refresh = float('-inf')
     result.identity = {'pid': 123, 'name': 'com.tencent.mm:appbrand0', 'ticks': '456'}
     result.phone = Mock()
+    result.panel_input = 100
+    result.panel_started_at = module.time.monotonic()
+    result.panel_stopped_at = float('-inf')
+    result.phone.panel_snapshot.return_value = (100, 90, True)
     result.phone.identity.return_value = result.identity
     result.script = Mock()
     result.script.exports_sync.query.return_value = {'status': 'done', 'ready': True}
@@ -169,6 +173,65 @@ def test_panel_lease_renews_only_for_healthy_session(worker):
     worker.phone.connect.side_effect = RuntimeError('offline')
     assert worker.check_session() is False
     worker.phone.foreground_display.assert_not_called()
+
+
+def test_idle_phone_retries_when_first_panel_monitor_did_not_start(worker):
+    worker.dark_panel = True
+    worker.panel_input = None
+    worker.phone.panel_snapshot.return_value = (100, 40, False)
+    worker.maintain_display('start')
+    assert worker.check_session() is True
+    assert [c.args[0] for c in worker.phone.foreground_display.call_args_list] == ['start', 'start']
+
+
+def test_manual_wake_then_idle_rearms_without_recovering_session(module, worker, monkeypatch):
+    worker.dark_panel = True
+    now = [50.]
+    monkeypatch.setattr(module.time, 'monotonic', lambda: now[0])
+    actions = []
+    # 手机端 stop 最多等 5 秒才释放旧监护锁，过早 start 只会续上旧租约。
+    for elapsed, stamp, idle in [(0, 200, 1), (2, 200, 3), (15, 300, 2), (40, 300, 27)]:
+        now[0] = 50 + elapsed
+        worker.phone.panel_snapshot.return_value = (stamp, idle, elapsed < 5)
+        assert worker.check_session() is True
+        actions.extend(c.args[0] for c in worker.phone.foreground_display.call_args_list)
+        worker.phone.foreground_display.reset_mock()
+        if elapsed < 40:
+            assert 'start' not in actions
+    assert actions == ['stop', 'start']
+    worker.recover.assert_not_called()
+
+
+def test_no_dark_panel_outside_session_and_lock_has_time_to_release(module, worker, monkeypatch):
+    worker.dark_panel = True
+    now = [200.]
+    monkeypatch.setattr(module.time, 'monotonic', lambda: now[0])
+    worker.phone.panel_snapshot.return_value = None
+    worker.maintain_display('refresh')
+    worker.phone.panel_snapshot.assert_called_once_with(123)
+    worker.phone.foreground_display.assert_called_once_with('stop')
+    worker.phone.panel_snapshot.return_value = (300, 90, True)
+    now[0] += 4
+    worker.maintain_display('refresh')
+    worker.phone.foreground_display.assert_called_once_with('stop')
+    now[0] += 3
+    worker.maintain_display('refresh')
+    worker.phone.foreground_display.assert_called_with('start')
+
+
+def test_recovery_releases_monitor_left_by_previous_worker(worker):
+    worker.dark_panel = True
+    worker.panel_input = None
+    worker.phone.panel_snapshot.return_value = (300, 2, True)
+    worker.maintain_display('start')
+    worker.phone.foreground_display.assert_called_once_with('stop')
+
+
+def test_stale_stay_on_setting_cannot_hide_expired_lease(module, worker, monkeypatch):
+    worker.dark_panel = True
+    monkeypatch.setattr(module.time, 'monotonic', lambda: worker.panel_started_at + 121)
+    worker.maintain_display('refresh')
+    worker.phone.foreground_display.assert_called_once_with('start')
 
 
 def test_panel_failure_preserves_a_working_price_session(worker):

@@ -60,7 +60,9 @@ class Phone:
         # 两端均使用固定操作；不向手机提供任意 shell 或脚本执行入口。
         if not self.ssh_config or any(not re.fullmatch(r'[A-Za-z0-9/_.:=+~-]+', str(a)) for a in args):
             raise ValueError('invalid phone operation')
-        result = subprocess.run([self.ssh_binary, '-F', self.ssh_config, '-T', 'jhs-phone',
+        # 面板检查定期读取较大的系统文本，压缩传输，避免在手机上新增命令。
+        compression = ['-C'] if args in {('activities',), ('power-state',)} else []
+        result = subprocess.run([self.ssh_binary, *compression, '-F', self.ssh_config, '-T', 'jhs-phone',
                                  ' '.join(map(str, args))], capture_output=True, timeout=25)
         if check and result.returncode:
             raise RuntimeError('phone SSH operation failed')
@@ -189,6 +191,28 @@ class Phone:
         if not match:
             raise RuntimeError('display state unavailable')
         return match.group(1) != 'Awake'
+
+    def panel_snapshot(self, pid):
+        """仅对本会话的前台小程序返回最近活动时钟、空闲秒数和充电常亮状态。"""
+        if not pid or self.miniapp_pid(self.adb('shell', 'dumpsys', 'activity', 'activities')) != pid:
+            return None
+        if self.locked():
+            return None
+        power = self.adb('shell', 'dumpsys', 'power')
+        if not re.search(r'(?m)^\s*mWakefulness=Awake\s*$', power):
+            return None
+        if not re.search(r'(?m)^\s*mPlugType=[12]\s*$', power):
+            return None
+        # 系统保持 Awake 时物理面板仍可能关闭，不能据此推断用户有没有亮屏。
+        events = []
+        for field in ('mLastWakeTime', 'lastUserActivityTime'):
+            match = re.search(rf'(?m)^\s*{field}=(\d+) \((\d+) ms ago\)', power)
+            if not match:
+                return None
+            events.append((int(match[1]), int(match[2])))
+        stamp, idle_ms = max(events)
+        stay_on = 'mStayOnWhilePluggedInSetting=3' in power.split() and 'mStayOn=true' in power.split()
+        return stamp, idle_ms / 1000, stay_on
 
     def mini_foreground(self):
         activities = self.adb('shell', 'dumpsys', 'activity', 'activities')

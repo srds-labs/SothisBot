@@ -85,6 +85,34 @@ def test_open_miniapp_rejects_stale_or_wrong_process(monkeypatch, activities):
         phone.open_miniapp()
 
 
+POWER = """
+  mWakefulness=Awake
+  mPlugType=1
+  mStayOn=true
+  mStayOnWhilePluggedInSetting=3
+  mLastWakeTime=45000 (35000 ms ago)
+lastUserActivityTime=60000 (20000 ms ago)
+lastUserActivityTimeNoChangeLights=79000 (1000 ms ago)
+"""
+
+
+@pytest.mark.parametrize('pid,locked,power,expected', [
+    (27843, False, POWER, (60000, 20, True)),
+    (27843, False, POWER.replace('45000 (35000', '78000 (2000'), (78000, 2, True)),
+    (27843, False, POWER.replace('Setting=3', 'Setting=0'), (60000, 20, False)),
+    (27843, True, POWER, None),
+    (29003, False, POWER, None),
+    (27843, False, POWER.replace('Awake', 'Asleep'), None),
+    (27843, False, POWER.replace('mPlugType=1', 'mPlugType=0'), None),
+    (27843, False, POWER.replace('lastUserActivityTime=', 'missing='), None),
+])
+def test_panel_snapshot_requires_active_session_and_known_idle_time(monkeypatch, pid, locked, power, expected):
+    phone, _ = load_phone(monkeypatch, ACTIVITIES)
+    phone.locked = lambda: locked
+    phone.adb = lambda *args: power if args[-1] == 'power' else ACTIVITIES
+    assert phone.panel_snapshot(pid) == expected
+
+
 def test_ssh_transport_uses_only_restricted_operations(monkeypatch):
     from types import SimpleNamespace
     phone, _ = load_phone(monkeypatch, ACTIVITIES)
