@@ -105,6 +105,10 @@ def test_idle_batches_and_foreground_handoff(bridge):
     class Worker:
         lock = threading.Lock()
         interrupt = False
+        recent = False
+
+        def scan_recent(self):
+            return self.recent
 
         def prices(self, ids):
             return {'prices': ids}
@@ -120,7 +124,7 @@ def test_idle_batches_and_foreground_handoff(bridge):
                         time.sleep(.01)
                 return {'sellers': [dict(seller_id=i, number='A', rarity='R', card_id=3,
                     products=[dict(price=33, remark='日版', quantity=1)] if i == 28 else []) for i in ids]}
-            return bridge.collect_market(card, first, read, waiting, time.monotonic() + 8)
+            return bridge.collect_market(card, first, read, waiting, lambda: None)
 
     worker = Worker()
     server = bridge.create_server(worker, 'synthetic', 0)
@@ -133,10 +137,16 @@ def test_idle_batches_and_foreground_handoff(bridge):
                 return client.post('/v1/listings', json=dict(version, pages=[1], background=True, prefetch=True)).json()
             assert len(scan()['prefetched_sellers']) == 32
             assert len(batches) == 7 and batches[-1] == [31, 32]
+            idle = {'version_ids': [7], 'idle_probe': True}
+            worker.recent = True
+            assert client.post('/v1/prices', json=idle).json() == {'deferred': 'scan'}
+            worker.recent = False
+            assert client.post('/v1/prices', json=idle).json() == {'prices': [7]}
             batches.clear()
             worker.interrupt = True
             pending = pool.submit(scan)
             assert started.wait(2)
+            assert client.post('/v1/prices', json=idle).json() == {'deferred': 'busy'}
             assert client.post('/v1/prices', json={'version_ids': [7]}).json() == {'prices': [7]}
             result = pending.result(timeout=4)
             assert result['yielded'] is True and len(result['prefetched_sellers']) == 5
@@ -147,11 +157,34 @@ def test_idle_batches_and_foreground_handoff(bridge):
         server.server_close()
 
 
-def test_expired_background_request_does_not_fetch_more(bridge):
+def test_cancelled_background_request_does_not_fetch_more(bridge):
     card = bridge.CardVersion(1, 'A', 'R')
     first = {'pages': [dict(current_page=1, last_page=4, total=10, entries=[])]}
-    result = bridge.collect_market(card, first, lambda _: pytest.fail('expired'), lambda: False, 0)
-    assert result == {**first, 'prefetched_pages': [], 'prefetched_sellers': []}
+    result = bridge.collect_market(card, first, lambda _: pytest.fail('cancelled'), lambda: True, lambda: None)
+    assert result == {**first, 'prefetched_pages': [], 'prefetched_sellers': [], 'yielded': True}
+
+
+def test_more_than_fifteen_seconds_and_only_valid_batches_advance_health(bridge, monkeypatch):
+    card = bridge.CardVersion(1, 'A', 'R')
+    clock, marks = [0], []
+    def page(n):
+        return dict(current_page=n, last_page=51, total=0, entries=[])
+    def read(payload):
+        clock[0] += 2
+        return {'pages': [page(i) for i in payload['pages']]}
+    def progress():
+        marks.append(clock[0])
+    monkeypatch.setattr(bridge.time, 'monotonic', lambda: clock[0])
+    first = {'pages': [page(1)]}
+    result = bridge.collect_market(card, first, read, lambda: False, progress)
+    assert len(result['prefetched_pages']) == 50
+    assert marks == list(range(0, 21, 2))
+    marks.clear()
+    bridge.collect_market(card, first, lambda _: {'pages': []}, lambda: False, progress)
+    assert marks == [20]
+    marks.clear()
+    bridge.collect_market(card, {'pages': [page(2)]}, read, lambda: False, progress)
+    assert marks == []
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='需要 Node.js 验证手机脚本')

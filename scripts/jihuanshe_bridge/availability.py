@@ -15,7 +15,7 @@ INTERVALS = {'health': 10, 'price': 60}
 
 def probe(base_url, token, kind, version_id, *, now=time.time):
     started = time.monotonic()
-    payload = None if kind == 'health' else json.dumps({'version_ids': [version_id]}).encode()
+    payload = None if kind == 'health' else json.dumps({'version_ids': [version_id], 'idle_probe': True}).encode()
     request = urllib.request.Request(
         base_url + ('/v1/health' if kind == 'health' else '/v1/prices'), data=payload,
         headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
@@ -32,6 +32,8 @@ def probe(base_url, token, kind, version_id, *, now=time.time):
             result['reason'] = body.get('reason') if body.get('reason') in allowed else 'not_ready'
             if body.get('ok') is True and not fresh:
                 result['reason'] = 'stale'
+        elif body.get('deferred') in ('scan', 'busy'):
+            result.update(ok=None, reason='deferred_' + body['deferred'])
         else:
             rows = body.get('prices', [])
             result['ok'] = (len(rows) == 1 and rows[0].get('id') == version_id
@@ -54,6 +56,12 @@ def summarize(metadata, rows, *, now=None):
         expected = math.ceil(duration / interval)
         slots = {row['slot']: row for row in rows if row.get('kind') == kind
                  and type(row.get('slot')) is int and 0 <= row['slot'] < expected}
+        deferred = Counter()
+        if kind == 'price':
+            for slot, row in list(slots.items()):
+                if row.get('ok') is None and row.get('reason') in ('deferred_busy', 'deferred_scan'):
+                    deferred[row['reason']] += 1
+                    del slots[slot]
         good = sum(row.get('ok') is True for row in slots.values())
         failures = Counter(row.get('reason', 'unknown') for row in slots.values() if row.get('ok') is not True)
         longest = run = 0
@@ -71,6 +79,8 @@ def summarize(metadata, rows, *, now=None):
             'success_percent_including_unknown_as_not_success': round(100 * good / expected, 4) if expected else None,
             'longest_failed_run_slots': longest, 'failure_reasons': dict(failures),
         }
+        if kind == 'price':
+            report[kind]['deferred_in_unknown'] = dict(deferred)
         if kind == 'health':
             # 每份快照最多代表之后一个采样周期；延迟/重启留下的空档不能被补采填平。
             timeline = sorted((r for r in slots.values() if isinstance(r.get('finished_at'), (int, float))

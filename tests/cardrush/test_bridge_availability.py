@@ -62,6 +62,19 @@ def test_probe_checks_business_result_without_recording_body(module, monkeypatch
     assert 'private-detail' not in json.dumps(result)
 
 
+def test_idle_probe_skips_are_visible_and_never_pass_as_real_prices(module, monkeypatch):
+    def respond(request, **kwargs):
+        assert json.loads(request.data)['idle_probe'] is True
+        return io.BytesIO(b'{"deferred":"scan"}')
+    monkeypatch.setattr(module.urllib.request, 'urlopen', respond)
+    row = module.probe('http://127.0.0.1:1', 'synthetic', 'price', 7)
+    assert row['ok'] is None
+    rows = [dict(row, kind='price', slot=0), dict(kind='price', slot=1, ok=False)]
+    report = module.summarize({'started_at': 0, 'ends_at': 120}, rows, now=120)['price']
+    assert report['success'] == 0 and report['failed'] == 1 and report['unknown'] == 1
+    assert report['deferred_in_unknown'] == {'deferred_scan': 1}
+
+
 def test_unreachable_worker_is_failed_sample(module, monkeypatch):
     def fail(*args, **kwargs):
         raise OSError('sensitive details must not be recorded')

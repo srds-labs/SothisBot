@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import select
 import signal
 import socket
 import sys
@@ -127,7 +128,7 @@ class EndPrefetch(Exception):
     pass
 
 
-def collect_market(version, first, read, waiting, deadline):
+def collect_market(version, first, read, waiting, progress):
     """复用查价算法规划下一批。只返回原始整批，最终的品相过滤和报价仍在调用端。"""
     pages, sellers = [], []
     result = {'pages': first['pages'], 'prefetched_pages': pages, 'prefetched_sellers': sellers}
@@ -135,10 +136,10 @@ def collect_market(version, first, read, waiting, deadline):
     async def post(path, payload):
         if payload.get('pages') == [1]:
             return first
+        # 只有最低价算法接受上一批数据后才会请求下一批。
+        progress()
         if waiting():
             result['yielded'] = True
-            raise EndPrefetch
-        if time.monotonic() >= deadline:
             raise EndPrefetch
         page_request = path == '/v1/listings'
         ids = payload['pages' if page_request else 'seller_ids']
@@ -154,6 +155,7 @@ def collect_market(version, first, read, waiting, deadline):
 
     try:
         asyncio.run(japanese_minimum(post, version))
+        progress()  # 最后一批，含有效的空库存。
     except EndPrefetch:
         pass
     except Exception as error:
@@ -177,6 +179,8 @@ class Worker:
         self.lock = threading.Lock()
         self.maintenance_progress = time.monotonic()
         self.operation_started = None
+        self.health_guard = threading.Lock()
+        self.last_scan = self.last_display_refresh = float('-inf')
         self.health = {'ok': None, 'checked_at': 0, 'version': None, 'price_checked_at': 0}
         self.health_version_id = int(os.getenv('JHS_HEALTH_VERSION_ID', '119467'))
         self._transport_generation = (self.phone.tunnel_generation()
@@ -359,9 +363,32 @@ class Worker:
         result = rpc(lambda: self.script.exports_sync.query(SESSION_PROBE))
         return result.get('status') == 'done' and result.get('ready') is True
 
+    def scan_recent(self):
+        return (self.health.get('ok') is True
+                and time.monotonic() - getattr(self, 'last_scan', float('-inf')) < SESSION_CHECK_INTERVAL)
+
+    def scan_progress(self):
+        """仅在持有手机锁且收到新的有效批次后调用。断线及重连仍须重新验证。"""
+        now = time.monotonic()
+        with self.health_guard:
+            if self.health.get('ok') is not True:
+                return
+            stamp = time.time()
+            self.last_scan = now
+            self.operation_started = now
+            self.health = {**self.health, 'checked_at': stamp, 'price_checked_at': stamp,
+                           'scan_checked_at': stamp}
+        # 关屏租约为 120 秒。长时间连续扫描不能依赖空闲检查续租。
+        if now - self.last_display_refresh >= 30:
+            self.maintain_display('refresh')
+            self.last_display_refresh = now
+
     def check_session(self):
         """与用户查询互斥；忙时跳过，失效时最多恢复一次。"""
-        if not self.lock.acquire(blocking=False):
+        if self.scan_recent() or not self.lock.acquire(blocking=False):
+            return None
+        if self.scan_recent():
+            self.lock.release()
             return None
         connected = False
         started = time.monotonic()
@@ -388,6 +415,7 @@ class Worker:
                          recovered, time.monotonic() - started)
             self.session_failure_reason = None
             self.maintain_display('refresh')
+            self.last_display_refresh = time.monotonic()
             return True
         except Exception as error:
             logging.warning('background session check failed: %s', type(error).__name__)
@@ -402,6 +430,9 @@ class Worker:
     def update_health(self, session_ready):
         """复用会话检查；每分钟及恢复后查一个版本，不写入卡价数据库。"""
         if session_ready is None or not self.lock.acquire(blocking=False):
+            return
+        if self.scan_recent():
+            self.lock.release()
             return
         previous = self.health
         status = {**previous, 'ok': False, 'checked_at': time.time(),
@@ -440,8 +471,10 @@ class Worker:
             generation = self.phone.tunnel_generation()
             if generation != self._transport_generation:
                 self._transport_generation = generation
-                self.health = {**self.health, 'ok': False, 'checked_at': time.time(),
-                               'reason': 'recovering' if generation else 'connection'}
+                with self.health_guard:
+                    self.last_scan = float('-inf')
+                    self.health = {**self.health, 'ok': False, 'checked_at': time.time(),
+                                   'reason': 'recovering' if generation else 'connection'}
                 if generation is not None:
                     # 新连接不继承断线前的冷却；实际会话和价格检查通过后才恢复健康。
                     self.last_failure = float('-inf')
@@ -625,8 +658,6 @@ class Worker:
 
     def background_listings(self, version, waiting):
         # 同一版本复用已恢复的手机会话，每批结束后先检查普通用户队列。
-        deadline = time.monotonic() + 15
-
         def read(payload):
             code = render_query('market.js', {**payload, 'optional_batch': True})
             data = rpc(lambda: self.script.exports_sync.query(code))
@@ -635,7 +666,27 @@ class Worker:
             return data
 
         return self.query('market.js', {'card_version_id': version.id, 'pages': [1]},
-                          on_ready=lambda first: collect_market(version, first, read, waiting, deadline))
+                          on_ready=lambda first: collect_market(version, first, read, waiting, self.scan_progress))
+
+    def supplemental_batch(self, version_id, *, pages=None, sellers=None):
+        """让路或过滤品相后的补查同样是实查，缺项或不匹配的响应不续期。"""
+        if pages is not None:
+            result = self.listings(version_id, pages)
+            rows = result['pages']
+            valid = (len(rows) == len(pages) and {p['current_page'] for p in rows} == set(pages)
+                     and all(1 <= p['current_page'] <= int(p['last_page']) <= 100
+                             and int(p['total']) >= len(p['entries'])
+                             and all(int(e['card_version_id']) == version_id
+                                     for e in [*p['entries'], *p.get('pinned_entries', [])]) for p in rows))
+        else:
+            result = self.listing_details(version_id, sellers)
+            rows = result['sellers']
+            valid = (len(rows) == len(sellers) and {s['seller_id'] for s in rows} == set(sellers)
+                     and all(s.get('number') and s.get('rarity') and s.get('card_id')
+                             and isinstance(s.get('products'), list) for s in rows))
+        if valid:
+            self.scan_progress()
+        return result
 
     def listing_details(self, version_id, seller_ids):
         result = self.query('market.js', {'card_version_id': version_id, 'seller_ids': seller_ids})
@@ -682,6 +733,9 @@ def create_server(worker, token, port):
                 if not isinstance(payload, dict):
                     raise ValueError('invalid body')
                 background = payload.get('background', False)
+                idle_probe = payload.get('idle_probe', False)
+                if type(idle_probe) is not bool or (idle_probe and self.path != '/v1/prices'):
+                    raise ValueError('invalid probe')
                 if type(background) is not bool or (background and self.path not in ('/v1/listings', '/v1/listing-details')):
                     raise ValueError('invalid priority')
                 partition = payload.get('game_sub_key', 'ocg')
@@ -739,7 +793,15 @@ def create_server(worker, token, port):
                                 or type(card_id) is not int or not 0 < card_id < 2**53):
                             raise ValueError('invalid version identity')
                         version = CardVersion(version_id, number, rarity, card_id=card_id)
-                        operation = lambda: worker.background_listings(version, queue.waiting)
+                        # 查价端超时或取消后，不继续独占手机遍历卖家。
+                        def stop_scan():
+                            if queue.waiting():
+                                return True
+                            ready, _, _ = select.select([self.connection], [], [], 0)
+                            return bool(ready) and not self.connection.recv(1, socket.MSG_PEEK)
+                        operation = lambda: worker.background_listings(version, stop_scan)
+                    elif background:
+                        operation = lambda: worker.supplemental_batch(version_id, pages=pages)
                     else:
                         operation = lambda: worker.listings(version_id, pages, prefetch=prefetch)
                 elif self.path == '/v1/listing-details':
@@ -748,14 +810,26 @@ def create_server(worker, token, port):
                         raise ValueError('invalid version')
                     if not isinstance(sellers, list) or not 1 <= len(sellers) <= 5 or not all(type(s) is int and 0 < s < 2**53 for s in sellers) or len(set(sellers)) != len(sellers):
                         raise ValueError('invalid sellers')
-                    operation = lambda: worker.listing_details(version_id, sellers)
+                    if background:
+                        operation = lambda: worker.supplemental_batch(version_id, sellers=sellers)
+                    else:
+                        operation = lambda: worker.listing_details(version_id, sellers)
                 else:
                     self.respond(404, {'error': 'not_found'})
                     return
             except (KeyError, TypeError, ValueError, TimeoutError):
                 self.respond(400, {'error': 'invalid_request'})
                 return
-            if not queue.acquire(background):
+            if idle_probe:
+                # 独立可用率采样不排进普通用户队列，也不能打断一个版本的连续扫描。
+                if queue.waiting() or not worker.lock.acquire(blocking=False):
+                    self.respond(200, {'deferred': 'busy'})
+                    return
+                if worker.scan_recent():
+                    worker.lock.release()
+                    self.respond(200, {'deferred': 'scan'})
+                    return
+            elif not queue.acquire(background):
                 self.respond(503, {'error': 'busy'})
                 return
             try:

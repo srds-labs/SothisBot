@@ -27,6 +27,8 @@ def module(monkeypatch):
 def worker(module):
     result = module.Worker.__new__(module.Worker)
     result.lock = threading.Lock()
+    result.health_guard = threading.Lock()
+    result.last_scan = result.last_display_refresh = float('-inf')
     result.identity = {'pid': 123, 'name': 'com.tencent.mm:appbrand0', 'ticks': '456'}
     result.phone = Mock()
     result.phone.identity.return_value = result.identity
@@ -38,6 +40,42 @@ def worker(module):
     result.update_health = Mock()
     result.health = {'ok': True}
     return result
+
+
+def test_scan_replaces_checks_until_idle_and_renews_display(module, worker, monkeypatch):
+    now = [100.]
+    monkeypatch.setattr(module.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(module.time, 'time', lambda: 1000 + now[0])
+    worker.dark_panel = True
+    worker.operation_started = 90
+    for second in range(100, 401, 5):
+        now[0] = second
+        worker.scan_progress()
+        assert worker.health['checked_at'] == worker.health['price_checked_at'] == 1000 + second
+        assert worker.check_session() is None
+    worker.maintenance_progress = 400
+    assert worker.watchdog_ready(now=401)
+    worker.phone.connect.assert_not_called()
+    assert worker.phone.foreground_display.call_count == 11
+    now[0] += 10
+    assert worker.check_session() is True
+    worker.phone.connect.assert_called_once()
+
+
+def test_late_scan_cannot_restore_disconnected_health(worker):
+    worker.health = {'ok': False, 'reason': 'connection', 'checked_at': 100}
+    worker.scan_progress()
+    assert worker.health == {'ok': False, 'reason': 'connection', 'checked_at': 100}
+    assert not worker.scan_recent()
+
+
+def test_supplemental_scan_must_match_requested_rows(worker):
+    worker.listing_details = Mock(return_value={'sellers': [
+        dict(seller_id=2, number='A', rarity='R', card_id=1, products=[])]})
+    worker.supplemental_batch(1, sellers=[2, 3])
+    assert not worker.scan_recent()
+    worker.supplemental_batch(1, sellers=[2])
+    assert worker.scan_recent()
 
 
 def test_healthy_session_checks_only_local_js_and_pauses_again(module, worker):
