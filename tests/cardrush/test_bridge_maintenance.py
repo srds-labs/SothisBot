@@ -36,6 +36,7 @@ def worker(module):
     result.pause_background = Mock()
     result.query = Mock()
     result.update_health = Mock()
+    result.health = {'ok': True}
     return result
 
 
@@ -130,7 +131,7 @@ def test_failed_recovery_does_not_retry_in_same_cycle(worker):
     assert not worker.lock.locked()
 
 
-def test_maintenance_backs_off_caps_and_resets_after_success(module, worker):
+def test_maintenance_retries_quickly_and_retries_busy_check(worker):
     worker.check_session = Mock(side_effect=[False, False, False, False, True, None])
     waits = []
     class Stop:
@@ -138,8 +139,70 @@ def test_maintenance_backs_off_caps_and_resets_after_success(module, worker):
             waits.append(seconds)
             return len(waits) == 7
     worker.maintain_session(Stop())
-    assert waits == [60, 120, 120, 120, 120, 60, 60]
+    assert waits == [30, 5, 5, 5, 5, 30, 1]
     assert worker.check_session.call_count == 6
+
+
+def test_ssh_reconnect_interrupts_failed_check_wait(module, worker, monkeypatch):
+    clock, checks = [0.0], []
+    monkeypatch.setattr(module.time, 'monotonic', lambda: clock[0])
+    worker.phone.transport = 'ssh'
+    worker._transport_generation = 'original'
+    worker.health = {'ok': False}
+    def generation():
+        if not checks or clock[0] < checks[0] + 2:
+            return 'original'
+        return None if clock[0] < checks[0] + 7 else 'reconnected'
+    worker.phone.tunnel_generation.side_effect = generation
+    def check():
+        checks.append(clock[0])
+        return False
+    worker.check_session = Mock(side_effect=check)
+    class Stop:
+        def is_set(self):
+            return bool(checks and checks[-1] >= checks[0] + 7)
+        def wait(self, seconds):
+            if self.is_set():
+                return True
+            clock[0] += seconds
+            return False
+    worker.maintain_session(Stop())
+    assert 7 <= checks[-1] - checks[0] <= 8
+    assert worker.last_failure == float('-inf')
+    assert worker.health['ok'] is False
+    assert worker.health['reason'] == 'recovering'
+
+
+def test_missing_ssh_listener_fails_without_waiting_for_ssh(worker):
+    worker.phone.transport = 'ssh'
+    worker.phone.tunnel_generation.return_value = None
+    assert worker.check_session() is False
+    worker.phone.connect.assert_not_called()
+    worker.recover.assert_not_called()
+    assert not worker.lock.locked()
+
+
+def test_replaced_listener_interrupts_wait_even_without_observed_disconnect(worker):
+    worker.phone.transport = 'ssh'
+    worker._transport_generation = 'old'
+    worker.phone.tunnel_generation.return_value = 'new'
+    worker.last_failure = 100
+    stop = Mock()
+    stop.wait.return_value = False
+    assert worker.wait_for_check(stop, 120) is False
+    stop.wait.assert_called_once_with(0)
+    assert worker.health['ok'] is False
+
+
+@pytest.mark.parametrize('reason,expected', [('price', 5), ('awaiting_unlock', 30),
+                                          ('runtime_unsupported', 30), ('connection', 30)])
+def test_retry_respects_price_failure_and_user_action(worker, reason, expected):
+    worker.health = {'ok': False, 'reason': reason}
+    worker.check_session = Mock(return_value=True)
+    stop = Mock()
+    stop.wait.side_effect = [False, True]
+    worker.maintain_session(stop)
+    assert stop.wait.call_args_list[-1].args == (expected,)
 
 
 def test_stop_interrupts_wait_without_checking(worker):

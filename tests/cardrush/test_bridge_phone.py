@@ -5,6 +5,24 @@ from pathlib import Path
 import pytest
 
 
+def test_tunnel_generation_requires_expected_loopback_listener(monkeypatch):
+    spec = importlib.util.spec_from_file_location('listener_phone', 'scripts/jihuanshe_bridge/phone.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    phone = module.Phone()
+    phone.port = 19246
+    rows = ['header',
+            '0: 0100007F:4B2E 00000000:0000 01 0 0 0 0 0 111',
+            '1: 00000000:4B2E 00000000:0000 0A 0 0 0 0 0 222',
+            '2: 0100007F:4B2D 00000000:0000 0A 0 0 0 0 0 333']
+    monkeypatch.setattr(module.Path, 'read_text', lambda *a, **k: '\n'.join(rows))
+    assert phone.tunnel_generation() is None
+    rows.append('3: 0100007F:4B2E 00000000:0000 0A 0 0 0 0 0 444')
+    assert phone.tunnel_generation() == '444'
+    rows[-1] = rows[-1].replace('444', '555')
+    assert phone.tunnel_generation() == '555'
+
+
 # 来自 Android 16 的任务记录结构，保留了同屏多个历史小程序的干扰项。
 ACTIVITIES = '''
   topResumedActivity=ActivityRecord{active u0 com.tencent.mm/.plugin.appbrand.ui.AppBrandUI00 t180}

@@ -86,6 +86,7 @@
     ],
     "prices": [
       "tests/cardrush/test_artwork_price_identity.py",
+      "tests/cardrush/test_bridge_availability.py",
       "tests/cardrush/test_bridge_http.py",
       "tests/cardrush/test_bridge_lifecycle.py",
       "tests/cardrush/test_bridge_maintenance.py",

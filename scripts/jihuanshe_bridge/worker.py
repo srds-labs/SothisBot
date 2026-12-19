@@ -20,9 +20,9 @@ SUPPORTED_RUNTIME_SHA256 = {
     '9b9257b9d57c5ebed49b24d7802f6d15de8c2bc896d723f8c994aabad7b0b87c': '8.0.79',
     'a88cb7b86e05eb0b814b6d21b48a49bd05cdc3aa69e17a232d7323eb22a7f395': '8.0.80',
 }
-SESSION_CHECK_INTERVAL = 60
-SESSION_RETRY_MAX = 120
-PRICE_CHECK_INTERVAL = 300
+SESSION_CHECK_INTERVAL = 30
+SESSION_RETRY_INTERVAL = 5
+PRICE_CHECK_INTERVAL = 60
 PROGRESS_TIMEOUT = 240
 # 只确认当前 JS 环境可执行且已登录，不调用 cloudRequest，也不返回登录凭据。
 SESSION_PROBE = '''(function(){
@@ -92,6 +92,8 @@ class Worker:
         self.operation_started = None
         self.health = {'ok': None, 'checked_at': 0, 'version': None, 'price_checked_at': 0}
         self.health_version_id = int(os.getenv('JHS_HEALTH_VERSION_ID', '119467'))
+        self._transport_generation = (self.phone.tunnel_generation()
+                                      if getattr(self.phone, 'transport', None) == 'ssh' else None)
         bridge = (Path(frida_tools.__file__).parent / 'bridges/java.js').read_text(encoding='utf-8')
         self.java = 'var Java=(function(){' + bridge + ';return bridge;})();\n'
         # 异常退出后，先清理由本服务记录且启动时钟仍一致的旧探针进程。
@@ -139,7 +141,7 @@ class Worker:
             raise UnlockRequiredError('user unlock required')
 
     def recover(self):
-        if time.monotonic() - self.last_failure < 30:
+        if time.monotonic() - self.last_failure < SESSION_RETRY_INTERVAL:
             raise RuntimeError('recovery cooling down')
         self.health = {**getattr(self, 'health', {}), 'ok': False,
                        'reason': 'recovering', 'checked_at': time.time()}
@@ -268,6 +270,8 @@ class Worker:
         recovered = False
         self.session_failure_reason = 'connection'
         try:
+            if self.phone.transport == 'ssh' and self.phone.tunnel_generation() is None:
+                return False
             self.phone.connect()
             connected = True
             self.session_failure_reason = 'session'
@@ -297,7 +301,7 @@ class Worker:
                 self.lock.release()
 
     def update_health(self, session_ready):
-        """复用会话检查；每五分钟及升级后查一个版本，不写入卡价数据库。"""
+        """复用会话检查；每分钟及恢复后查一个版本，不写入卡价数据库。"""
         if session_ready is None or not self.lock.acquire(blocking=False):
             return
         previous = self.health
@@ -329,10 +333,32 @@ class Worker:
             self.pause_background()
             self.lock.release()
 
+    def wait_for_check(self, stop_event, delay):
+        if self.phone.transport != 'ssh':
+            return stop_event.wait(delay)
+        deadline = time.monotonic() + delay
+        while True:
+            generation = self.phone.tunnel_generation()
+            if generation != self._transport_generation:
+                self._transport_generation = generation
+                self.health = {**self.health, 'ok': False, 'checked_at': time.time(),
+                               'reason': 'recovering' if generation else 'connection'}
+                if generation is not None:
+                    # 新连接不继承断线前的冷却；实际会话和价格检查通过后才恢复健康。
+                    self.last_failure = float('-inf')
+                    logging.info('SSH tunnel reconnected; checking session immediately')
+                    return stop_event.wait(0)
+                logging.warning('SSH tunnel listener unavailable')
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return stop_event.wait(0)
+            if stop_event.wait(min(1, remaining)):
+                return True
+
     def maintain_session(self, stop_event):
         delay = SESSION_CHECK_INTERVAL
         logging.info('background session checks enabled interval_seconds=%d', delay)
-        while not stop_event.wait(delay):
+        while not self.wait_for_check(stop_event, delay):
             try:
                 result = self.check_session()
                 self.update_health(result)
@@ -342,10 +368,15 @@ class Worker:
                 result = False
             finally:
                 self.maintenance_progress = time.monotonic()
-            if result is True:
+            if result is None:
+                # 用户查询占锁时很快再试，不能丢掉刚到达的回连唤醒。
+                delay = 1
+            elif result is True and self.health.get('ok') is True:
                 delay = SESSION_CHECK_INTERVAL
-            elif result is False:
-                delay = min(delay * 2, SESSION_RETRY_MAX)
+            else:
+                delay = (SESSION_CHECK_INTERVAL if self.health.get('reason') in {
+                    'awaiting_unlock', 'runtime_unsupported', 'connection'
+                } else SESSION_RETRY_INTERVAL)
                 logging.warning('background session retry seconds=%d', delay)
 
     def watchdog_ready(self, *, now=None):

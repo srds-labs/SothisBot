@@ -103,6 +103,18 @@ class Phone:
         if self.adb('get-state', check=False) != 'device':
             raise RuntimeError('phone offline')
 
+    def tunnel_generation(self):
+        """读取本机 SSH 反向监听的 inode；不建立未认证的探测连接。"""
+        address = f'0100007F:{self.port:04X}'
+        try:
+            for line in Path('/proc/net/tcp').read_text(encoding='ascii').splitlines()[1:]:
+                fields = line.split()
+                if len(fields) > 9 and fields[1] == address and fields[3] == '0A':
+                    return fields[9]
+        except OSError:
+            pass
+        return None
+
     def wechat_version(self):
         """只保留包版本信息，避免把完整 dumpsys 内容写进状态或通知。"""
         text = self.adb('shell', 'dumpsys', 'package', 'com.tencent.mm')

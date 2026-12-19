@@ -1,0 +1,17 @@
+[Unit]
+Description=Jihuanshe bounded availability observation %i
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=xyk
+EnvironmentFile=/home/xyk/.config/jihuanshe-bridge/env
+ExecStart=/usr/bin/python3 /home/xyk/sothis-bot/scripts/jihuanshe_bridge/availability.py /home/xyk/.local/share/jihuanshe-bridge/availability/%i
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
