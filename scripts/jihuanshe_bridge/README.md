@@ -118,6 +118,7 @@ JHS_ACCESS_TOKEN=REPLACE_WITH_RANDOM_BRIDGE_SECRET
 - `POST /v1/versions`，JSON `{"name_jp":"原石の皇脈"}`。
 - `POST /v1/prices`，JSON `{"version_ids":[504446]}`，最多 20 个不同正整数。
 - `POST /v1/listings`，JSON `{"card_version_id":504446,"pages":[1,2]}`，每批最多 5 页，页码不超过 100。
+  在售行的 `seller_name` 来自公开显示名，可缺省。按同一行的 `seller_user_id` 匹配卖家详情，不能用商品编号推断商家。
   仅 `pages:[1]` 可选 `prefetch:true`，默认预取预算 3.2 秒。夜间比价另传 `background:true`、`number`、`rarity`、`card_id`，空闲时在同一会话按起价连续读，每批最多 5 项，不设整版预取时限。普通请求排队或调用端断开时在下一批前让出手机，返回 `yielded:true`。保留单批超时。`prefetched_pages`、`prefetched_sellers` 只供本次查价复用，可能不完整。调用端仍须校验版本、过滤品相、按需补查并计算最低价。补查也传 `background:true`。
 - `POST /v1/listing-details`，JSON 包含 `card_version_id`、`seller_ids`，每批最多 5 个卖家；只返回卡片标识、出品价格、库存和备注，不返回卖家联系方式。
 

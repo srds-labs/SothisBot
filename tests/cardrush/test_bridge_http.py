@@ -194,7 +194,8 @@ def test_market_template(bridge):
         harness = """
         const calls=[],getApp=()=>({globalData:{}});
         function row(id,price=id){
-          return {seller_user_id:id,card_version_id:7,min_price:price,quantity:1,private:'hidden'};
+          return {seller_user_id:id,card_version_id:7,min_price:price,quantity:1,private:'hidden',
+                  seller_username:id===2?'  カード店  ':null,seller:{phone:'hidden'}};
         }
         const api={cloudRequest:async ({page,seller_user_id:id})=>{
           if(page){
@@ -221,6 +222,9 @@ def test_market_template(bridge):
         return calls, data
 
     assert run('', pages=[1])[0] == ['p1']
+    entries = run('', pages=[1])[1]['pages'][0]['entries']
+    assert entries[1]['seller_name'] == 'カード店' and entries[1]['seller_user_id'] == 2
+    assert 'seller_name' not in entries[0] and 'seller_username' not in entries[1]
     assert run('', seller_ids=[3, 1])[0] == [3, 1]
     assert run('', seller_ids=[3, 1], optional_batch=True)[0] == [3, 1]
     for case, expected in [('timeout', []), ('changed', ['p2']), ('fail', ['p2', 8, 1, 2, 3, 4, 5]),

@@ -1,7 +1,10 @@
 function readPages(pages){
-  // 仅返回商品价格、数量及备注，不输出卖家身份或会话信息。
+  // 仅取在售列表公开的商家显示名，不传递用户资料或会话信息。
   function publicProduct(row){
     const result={};
+    if(typeof row.seller_username==='string'&&row.seller_username.trim()){
+      result.seller_name=row.seller_username.trim();
+    }
     for(const key of ['id','product_id','card_version_id','seller_user_id','price','min_price','quantity','remark','remark_only','condition','pull_off','origin_region']){
       if(row[key]!==undefined)result[key]=row[key];
     }
