@@ -100,6 +100,10 @@ def build_migration_queries(home, catalog, *, price_backend=None, config=None, c
         if set(policy) != {'enabled', 'daily_limit'} or type(policy['enabled']) is not bool or type(policy['daily_limit']) is not int or not 1 <= policy['daily_limit'] <= 100:
             raise ValueError('invalid notification policy')
         notifications = Notifications(bus, state, config, **policy)
+        if price_backend:
+            from .jihuanshe_monitor import JhsMonitor
+            notifications.health_monitor = JhsMonitor(price_backend.comparison.jhs, bus,
+                                                       directory / 'jihuanshe-monitor')
     async def restart():
         import asyncio
         process = await asyncio.create_subprocess_exec('systemctl', '--user', 'restart', 'sothis-qq.service',

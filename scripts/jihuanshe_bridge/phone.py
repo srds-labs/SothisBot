@@ -19,14 +19,21 @@ REMOTE = '/data/local/tmp/sothis-jhs-frida'
 
 class Phone:
     def __init__(self):
-        self.serial = os.environ['JHS_ADB_SERIAL']
+        self.transport = os.getenv('JHS_TRANSPORT', 'adb')
+        if self.transport not in {'adb', 'ssh'}:
+            raise ValueError('unknown phone transport')
+        self.serial = os.getenv('JHS_ADB_SERIAL', '')
         self.adb_binary = os.getenv('JHS_ADB', 'adb')
-        self.binary = Path(os.environ['JHS_FRIDA_BINARY'])
+        self.binary = Path(os.getenv('JHS_FRIDA_BINARY', ''))
+        self.ssh_config = os.getenv('JHS_SSH_CONFIG', '')
+        self.ssh_binary = os.getenv('JHS_SSH', 'ssh')
         self.port = int(os.getenv('JHS_FRIDA_PORT', '19242'))
         self.launcher = None
         self.server_pid = None
 
     def adb(self, *args, check=True, binary=False):
+        if self.transport == 'ssh':
+            return self.ssh_shell(args, check=check, binary=binary)
         result = subprocess.run([self.adb_binary, '-s', self.serial, *map(str, args)],
                                 capture_output=True, timeout=20)
         if check and result.returncode:
@@ -34,9 +41,63 @@ class Phone:
         return result.stdout if binary else result.stdout.decode('utf-8', errors='replace').strip()
 
     def root(self, command, check=True):
+        if self.transport == 'ssh':
+            parts = shlex.split(command)
+            if parts == ['pidof', 'sothis-jhs-frida']:
+                return self.ssh('server-pid', check=check)
+            if len(parts) == 2 and parts[0] == 'sha256sum':
+                return self.ssh('digest', parts[1], check=check)
+            if len(parts) == 2 and parts[0] == 'kill' and parts[1].isdigit():
+                return self.ssh('kill-miniapp', parts[1], check=check)
+            if len(parts) == 2 and parts[0] == 'cat':
+                match = re.fullmatch(r'/proc/(\d+)/(cmdline|stat)', parts[1])
+                if match:
+                    return self.ssh('proc-' + match[2], match[1], check=check)
+            raise ValueError('unsupported phone operation')
         return self.adb('shell', 'su -c ' + shlex.quote(command), check=check)
 
+    def ssh(self, *args, check=True, binary=False):
+        # 两端均使用固定操作；不向手机提供任意 shell 或脚本执行入口。
+        if not self.ssh_config or any(not re.fullmatch(r'[A-Za-z0-9/_.:=+~-]+', str(a)) for a in args):
+            raise ValueError('invalid phone operation')
+        result = subprocess.run([self.ssh_binary, '-F', self.ssh_config, '-T', 'jhs-phone',
+                                 ' '.join(map(str, args))], capture_output=True, timeout=25)
+        if check and result.returncode:
+            raise RuntimeError('phone SSH operation failed')
+        return result.stdout if binary else result.stdout.decode('utf-8', errors='replace').strip()
+
+    def ssh_shell(self, args, **options):
+        args = tuple(map(str, args))
+        fixed = {
+            ('shell', 'dumpsys', 'package', 'com.tencent.mm'): ('version',),
+            ('shell', 'dumpsys', 'window', 'policy'): ('keyguard',),
+            ('shell', 'dumpsys', 'power'): ('power-state',),
+            ('shell', 'dumpsys', 'activity', 'activities'): ('activities',),
+            ('shell', 'am', 'get-started-user-state', '0'): ('user-state',),
+            ('shell', 'cat', '/proc/sys/kernel/random/boot_id'): ('boot-id',),
+            ('shell', 'am', 'start', '-W', '-n', 'com.tencent.mm/.ui.LauncherUI'): ('open-wechat',),
+            ('shell', 'wm', 'dismiss-keyguard'): ('dismiss-keyguard',),
+            ('shell', 'input', 'swipe', '650', '320', '650', '1800', '500'): ('drawer',),
+            ('exec-out', 'screencap', '-p'): ('screenshot',),
+            ('shell', 'uiautomator', 'dump', '--compressed', '/data/local/tmp/sothis-jhs-ui.xml'): ('ui-dump',),
+            ('shell', 'cat', '/data/local/tmp/sothis-jhs-ui.xml'): ('ui-read',),
+            ('shell', 'rm', '-f', '/data/local/tmp/sothis-jhs-ui.xml'): ('ui-remove',),
+        }
+        if args in fixed:
+            return self.ssh(*fixed[args], **options)
+        if len(args) == 4 and args[:3] == ('shell', 'input', 'keyevent') and args[3] in {'3', '223', '224'}:
+            return self.ssh('key', args[3], **options)
+        if len(args) == 5 and args[:3] == ('shell', 'input', 'tap') and all(a.isdigit() for a in args[3:]):
+            return self.ssh('tap', *args[3:], **options)
+        if len(args) == 6 and args[:5] == ('shell', 'cmd', 'activity', 'unfreeze', '--sticky') and args[5].isdigit():
+            return self.ssh('unfreeze', args[5], **options)
+        raise ValueError('unsupported phone operation')
+
     def connect(self):
+        if self.transport == 'ssh':
+            if self.ssh('ping') != 'ready':
+                raise RuntimeError('phone offline')
+            return
         if self.adb('get-state', check=False) != 'device':
             self.adb('connect', self.serial)
         if self.adb('get-state', check=False) != 'device':
@@ -57,8 +118,17 @@ class Phone:
             fields[key] = match.group(1).strip()
         return fields
 
+    def user_unlocked(self):
+        return self.adb('shell', 'am', 'get-started-user-state', '0') == 'RUNNING_UNLOCKED'
+
     def start_server(self):
         self.connect()
+        if self.transport == 'ssh':
+            if self.root('sha256sum ' + REMOTE).split()[0] != SERVER_SHA256:
+                raise RuntimeError('unexpected phone server')
+            if not self.root('pidof sothis-jhs-frida', check=False).isdigit():
+                raise RuntimeError('phone server unavailable')
+            return  # Magisk supervises the daemon and the reverse forwarding.
         if hashlib.sha256(self.binary.read_bytes()).hexdigest() != SERVER_SHA256:
             raise RuntimeError('unexpected frida binary')
         current = self.root('pidof sothis-jhs-frida', check=False)
@@ -94,6 +164,13 @@ class Phone:
             raise RuntimeError('keyguard state unavailable')
         return match.group(1) == 'true'
 
+    def asleep(self):
+        power = self.adb('shell', 'dumpsys', 'power')
+        match = re.search(r'mWakefulness=(\w+)', power)
+        if not match:
+            raise RuntimeError('display state unavailable')
+        return match.group(1) != 'Awake'
+
     def mini_foreground(self):
         activities = self.adb('shell', 'dumpsys', 'activity', 'activities')
         match = re.search(r'topResumedActivity=.*? u\d+ ([^ ]+)', activities)
@@ -111,7 +188,10 @@ class Phone:
             ticks = stat.rsplit(')', 1)[1].split()[19]
         except (IndexError, ValueError):
             return None
-        return {'pid': int(pid), 'name': name, 'ticks': ticks}
+        boot = self.adb('shell', 'cat', '/proc/sys/kernel/random/boot_id')
+        if not re.fullmatch(r'[0-9a-f-]{36}', boot):
+            return None
+        return {'pid': int(pid), 'name': name, 'ticks': ticks, 'boot': boot}
 
     def kill_owned(self, identity):
         if identity and self.identity(identity['pid']) == identity:
@@ -213,6 +293,8 @@ class Phone:
         raise RuntimeError('miniapp PID unavailable')
 
     def close(self):
+        if self.transport == 'ssh':
+            return  # Shared boot services outlive this worker.
         try:
             current = self.root('pidof sothis-jhs-frida', check=False)
             if current == str(self.server_pid):

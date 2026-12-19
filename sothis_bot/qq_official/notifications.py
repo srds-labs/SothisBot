@@ -15,6 +15,7 @@ class Notifications:
         self.bus, self.state, self.config = bus, state, config
         self.enabled, self.daily_limit = enabled, daily_limit
         self.bot, self.task = None, None
+        self.health_monitor, self.health_task = None, None
 
     async def handle(self, request, command, argument):
         if command not in {'开启通知', '关闭通知', '通知状态', '测试通知'}:
@@ -111,6 +112,8 @@ class Notifications:
         self.bot = bot
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self.run())
+        if self.health_monitor and (self.health_task is None or self.health_task.done()):
+            self.health_task = asyncio.create_task(self.health_monitor.run())
 
     async def disconnect(self, bot):
         if self.bot is bot:
@@ -118,6 +121,9 @@ class Notifications:
 
     async def close(self):
         self.bot = None
+        if self.health_task:
+            self.health_task.cancel()
+            await asyncio.gather(self.health_task, return_exceptions=True)
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)

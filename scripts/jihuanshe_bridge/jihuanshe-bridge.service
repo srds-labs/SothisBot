@@ -1,10 +1,14 @@
 [Unit]
 Description=Sothis Bot Jihuanshe phone bridge
-After=network-online.target tailscaled.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+WatchdogSignal=SIGKILL
+LimitCORE=0
 User=xyk
 WorkingDirectory=/home/xyk/sothis-bot/scripts/jihuanshe_bridge
 EnvironmentFile=/home/xyk/.config/jihuanshe-bridge/env

@@ -107,4 +107,4 @@ def test_recovery_reports_stage_without_private_exception(monkeypatch, caplog):
     assert 'stage=open_miniapp' in caplog.text
     assert 'RuntimeError' in caplog.text
     assert 'private phone data' not in caplog.text
-    worker.phone.adb.assert_called_with('shell', 'input', 'keyevent', '3', check=False)
+    worker.phone.adb.assert_called_with('shell', 'input', 'keyevent', '3')

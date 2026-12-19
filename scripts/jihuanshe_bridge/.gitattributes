@@ -1,0 +1,3 @@
+*.sh text eol=lf
+*.example text eol=lf
+android/sshd_config text eol=lf

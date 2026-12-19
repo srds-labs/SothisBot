@@ -73,8 +73,8 @@ def test_unhealthy_or_stale_snapshot_is_never_recovery(tmp_path, data, text):
     async def run():
         monitor = HealthNotifications(tmp_path / 'state.json')
         send = AsyncMock()
-        await monitor.observe(data, send, now=3000)
-        await monitor.observe(data, send, now=3001)
+        await monitor.observe(data, send, now=1000)
+        await monitor.observe(data, send, now=1001)
         assert send.call_count == 1
         assert text in send.call_args.args[0]
         assert '已恢复' not in send.call_args.args[0]
@@ -101,7 +101,7 @@ def worker(monkeypatch):
     return instance, module
 
 
-def test_canary_only_on_initial_hourly_or_version_change(worker, monkeypatch):
+def test_canary_on_initial_interval_or_version_change(worker, monkeypatch):
     instance, module = worker
     instance.update_health(True)
     assert instance.health['ok'] is True
@@ -128,6 +128,26 @@ def test_price_failure_is_visible_and_retried_without_version_change(worker):
     instance.prices.return_value = {'prices': [dict(id=119467, min_price=1, market_price=2)]}
     instance.update_health(True)
     assert instance.health['ok']
+
+
+def test_price_probe_runs_within_five_minutes(worker, monkeypatch):
+    instance, module = worker
+    instance.update_health(True)
+    monkeypatch.setattr(module.time, 'time', lambda: 1301)
+    instance.update_health(True)
+    assert instance.prices.call_count == 2
+
+
+def test_recent_session_cannot_hide_stale_price_probe(tmp_path):
+    async def run():
+        monitor = HealthNotifications(tmp_path / 'state.json')
+        send = AsyncMock()
+        data = {**healthy(checked_at=2000), 'price_checked_at': 1000}
+        await monitor.observe(data, send, now=2000)
+        await monitor.observe(data, send, now=2001)
+        assert '查价验证' in send.call_args.args[0]
+        assert '通过' not in send.call_args.args[0]
+    asyncio.run(run())
 
 
 def test_runtime_failure_reason_reaches_health_without_price_query(worker):

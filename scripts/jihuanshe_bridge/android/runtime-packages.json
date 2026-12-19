@@ -1,0 +1,110 @@
+[
+  {
+    "name": "ca-certificates",
+    "version": "1:2026.12.03",
+    "sha256": "88f0589eed0543064cf74b3c327e5dfe17a83dd00081e285c778872fddce7540",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/c/ca-certificates/ca-certificates_1:2026.12.03_all.deb"
+  },
+  {
+    "name": "krb5",
+    "version": "1.22.5",
+    "sha256": "768a2d00180a2409a896e7bccb847e8edf0bb41c310806bfffc58a081b032a61",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/k/krb5/krb5_1.22.5_aarch64.deb"
+  },
+  {
+    "name": "ldns",
+    "version": "1.9.2-1",
+    "sha256": "4033e5ef8a4a1b44f1a250b9a88b0b19ae960b8b5652100f7ac6cfcbef50e8ee",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/l/ldns/ldns_1.9.2-1_aarch64.deb"
+  },
+  {
+    "name": "libandroid-glob",
+    "version": "0.6-3",
+    "sha256": "2276ae8adedf0db76c2f4ffc94cc4cceb2f4f5d78e021b54e2e046d1233e7826",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-glob/libandroid-glob_0.6-3_aarch64.deb"
+  },
+  {
+    "name": "libandroid-support",
+    "version": "29-1",
+    "sha256": "f2f145d6135ad4843ac9670153be3e3944dc1e6f1736d46d2306c28f2b86f517",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-support/libandroid-support_29-1_aarch64.deb"
+  },
+  {
+    "name": "libc++",
+    "version": "30",
+    "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_aarch64.deb"
+  },
+  {
+    "name": "libdb",
+    "version": "18.1.40-6",
+    "sha256": "60bfb4e8bed834d334806f39aae27ffc11ab819f2da2f9abb7a3b2d37970a532",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libd/libdb/libdb_18.1.40-6_aarch64.deb"
+  },
+  {
+    "name": "libedit",
+    "version": "20260512-3.1-0",
+    "sha256": "728da8f45e9c0027f0c5844346dd8cea153a43394bceee36a257972acf0ed440",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libe/libedit/libedit_20260512-3.1-0_aarch64.deb"
+  },
+  {
+    "name": "libresolv-wrapper",
+    "version": "1.1.8",
+    "sha256": "41c989a4c6f85575ac542ab5d710fead6fec4cb41941f634666a68a765c13370",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/libr/libresolv-wrapper/libresolv-wrapper_1.1.8_aarch64.deb"
+  },
+  {
+    "name": "ncurses",
+    "version": "6.6.20260307+really6.5.20250830",
+    "sha256": "f44bbfdc3d42ec0217bffa978309390e59cea5a48a9a83226d4a496c42ad0b99",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb"
+  },
+  {
+    "name": "openssh",
+    "version": "10.6p2-1",
+    "sha256": "9897a774568943073c7cffe78b491c418a24573c450a76fe83d0b68b99d1c1d5",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh/openssh_10.6p2-1_aarch64.deb"
+  },
+  {
+    "name": "openssh-sftp-server",
+    "version": "10.6p2-1",
+    "sha256": "f1ac88b7e4290d1866700941eb77665777d40057b5fc3ab9052cb226a314f342",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssh-sftp-server/openssh-sftp-server_10.6p2-1_aarch64.deb"
+  },
+  {
+    "name": "openssl",
+    "version": "1:4.1.1",
+    "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_aarch64.deb"
+  },
+  {
+    "name": "openssl3",
+    "version": "3.6.5",
+    "sha256": "8efc6eb4dc623d669ede8da9c05a52e263ea676d394cc6560cfade0d55ffdcf4",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl3/openssl3_3.6.5_aarch64.deb"
+  },
+  {
+    "name": "readline",
+    "version": "8.3.6",
+    "sha256": "616cc73009bc0223f61caed8dd09455714455aa5ea5e180126e2f69c4c775136",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/r/readline/readline_8.3.6_aarch64.deb"
+  },
+  {
+    "name": "resolv-conf",
+    "version": "1.3-1",
+    "sha256": "0305ab0dfde3fdc5adafb673f4b920d20f4532a19cbfa9981429e2428601e974",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/r/resolv-conf/resolv-conf_1.3-1_all.deb"
+  },
+  {
+    "name": "termux-auth",
+    "version": "1.5.0-2",
+    "sha256": "fd6e58b9f611fb7cea351b3f4cfc0f158accf5693760c6b2571bf7ae3263932b",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/t/termux-auth/termux-auth_1.5.0-2_aarch64.deb"
+  },
+  {
+    "name": "zlib",
+    "version": "1.4",
+    "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e",
+    "source": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_aarch64.deb"
+  }
+]

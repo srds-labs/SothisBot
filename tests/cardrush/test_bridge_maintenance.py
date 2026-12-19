@@ -138,7 +138,7 @@ def test_maintenance_backs_off_caps_and_resets_after_success(module, worker):
             waits.append(seconds)
             return len(waits) == 7
     worker.maintain_session(Stop())
-    assert waits == [300, 600, 1200, 1800, 1800, 300, 300]
+    assert waits == [60, 120, 120, 120, 120, 60, 60]
     assert worker.check_session.call_count == 6
 
 
@@ -148,6 +148,47 @@ def test_stop_interrupts_wait_without_checking(worker):
     worker.check_session = Mock()
     worker.maintain_session(stop)
     worker.check_session.assert_not_called()
+
+
+def test_watchdog_rejects_stalled_maintenance_and_request(module, worker):
+    worker.maintenance_progress = 100
+    worker.operation_started = None
+    assert worker.watchdog_ready(now=200)
+    assert not worker.watchdog_ready(now=401)
+    worker.maintenance_progress = 400
+    worker.operation_started = 100
+    assert not worker.watchdog_ready(now=401)
+    worker.operation_started = None
+    assert worker.watchdog_ready(now=401)
+
+
+def test_unexpected_check_error_does_not_kill_maintenance(worker):
+    worker.check_session = Mock(side_effect=[RuntimeError('synthetic failure'), True])
+    worker.health = {}
+    waits = []
+    class Stop:
+        def wait(self, seconds):
+            waits.append(seconds)
+            return len(waits) == 3
+    worker.maintain_session(Stop())
+    assert worker.check_session.call_count == 2
+    assert max(waits) <= 120
+
+
+@pytest.mark.parametrize('saved', ['{', '{"pid":123}', '{"pid":123,"name":"other","ticks":"1"}'])
+def test_interrupted_identity_write_does_not_prevent_restart(module, monkeypatch, tmp_path, saved):
+    monkeypatch.setenv('JHS_STATE_DIR', str(tmp_path))
+    (tmp_path / 'phone-session.json').write_text(saved)
+    (tmp_path / 'bridges').mkdir()
+    (tmp_path / 'bridges/java.js').write_text('const bridge = {};')
+    module.frida_tools.__file__ = str(tmp_path / '__init__.py')
+    instance = module.Worker()
+    assert instance.identity is None
+    identity = {'pid': 123, 'name': 'com.tencent.mm:appbrand0', 'ticks': '456'}
+    instance.identity = identity
+    instance.save_identity()
+    assert json.loads(instance.state_file.read_text()) == identity
+    assert not instance.state_file.with_suffix('.tmp').exists()
 
 
 def test_probe_evaluates_without_network_or_exposing_token(module):

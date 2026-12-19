@@ -1,0 +1,25 @@
+ListenAddress 127.0.0.1
+Port 2222
+HostKey /data/adb/sothis-jhs/host_ed25519
+PidFile /data/adb/sothis-jhs/sshd.pid
+AuthorizedKeysFile none
+AuthorizedKeysCommand /system/bin/cat /data/adb/sothis-jhs/authorized_keys
+AuthorizedKeysCommandUser root
+SshdSessionPath /data/adb/sothis-jhs/runtime/libexec/sshd-session
+SshdAuthPath /data/adb/sothis-jhs/runtime/libexec/sshd-auth
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin prohibit-password
+AllowUsers root
+PermitTTY no
+DisableForwarding yes
+PermitUserRC no
+PermitUserEnvironment no
+ForceCommand /system/bin/sh /data/adb/sothis-jhs/control.sh
+StrictModes yes
+LoginGraceTime 15
+MaxAuthTries 3
+MaxSessions 4
+LogLevel ERROR

@@ -26,59 +26,75 @@ OPPO Android 16、Frida 17.18.0。微信 8.0.79（3182）和 8.0.80（3200，202
 
 后台执行通过已定位的 JS 运行对象直接调用 `resume()` / `pause()`，不再访问混淆后的私有字段。微信 8.0.79 曾使旧路径 `hl.a.b` 失效，表现为上下文恢复成功后立即出现 `RPCException`；这类错误与 ADB 授权失败分属不同阶段。
 
-服务器通过现有 Tailscale 子网路由连接手机无线 ADB。手机需在线且已授权该服务器的 ADB 公钥，网络不通或无线调试端口改变时会报暂时不可用。服务器有自己的 ADB 私钥，不复制个人电脑私钥。
+日常连接使用手机主动建立的 SSH 反向通道，不依赖无线 ADB 端口、电脑 USB 或虚拟屏。ADB 仅用于首次安装和维修。手机 Magisk `service.d` 在开机后启动监护脚本，分别监护 SSH 客户端、受限 SSH 服务和既有 Frida 服务；子进程退出后约 5 秒重启，断网时有限等待后重新连接。
 
-正常查询前解除该小程序进程冻结并恢复其 JS 循环，完成后若小程序不在前台则暂停循环；微信和小程序无需一直置顶，锁屏也可查。上下文丢失时自动临时唤醒、通过微信正常入口恢复小程序，然后回桌面并恢复原锁屏状态。该恢复可能短暂显示微信，并耗时几十秒；不改 PIN、不关闭锁屏设置。重启后的首次凭据解锁及整夜稳定性尚未验证。
+手机 SSH 和 Frida 只监听环回地址。服务器上的反向端口为 `127.0.0.1:19245`（固定控制操作）和 `127.0.0.1:19246`（Frida）。手机连接密钥使用独立服务器账号 `sothis-jhs-tunnel`，只能建立这两个反向监听，不能在服务器执行命令；服务器控制密钥只能调用 `android/control.sh` 的固定操作，不能开启终端、转发或执行任意 shell。两端都固定主机公钥，不使用 `StrictHostKeyChecking=no`。私钥在使用它的设备上生成，不复制个人电脑密钥。
 
-冷恢复使用 `dumpsys activity activities` 中前台 `ActivityRecord` 对应的 `ProcessRecord` 定位小程序 PID，并继续核对进程身份。不依赖 `dumpsys activity top`，因为 Android 16 上该输出可能只包含其他任务。历史小程序任务、主微信进程和缺失的进程记录均不会被选中。
+正常查询解除该小程序进程冻结并恢复 JS 循环，完成后若小程序不在前台则暂停循环；微信和小程序无需置顶，息屏也可查。会话失效时临时唤醒，经过微信正常入口重新打开小程序，然后回桌面并恢复原来的息屏状态。休眠和锁屏分别判断，避免手机已解锁但屏幕休眠时找不到入口。系统要求密码或首次解锁时报告 `awaiting_unlock`，等待用户正常解锁后重试，不关闭锁屏设置。
 
-查询串行经过手机，单次失败有有限重试和一次上下文重建。多用户并发过高会返回忙，请稍后重试。停止服务会清理自己记录的探针小程序进程、Frida 服务端与 ADB 转发；不结束整个微信或其他手机服务。
+冷恢复从 `dumpsys activity activities` 的当前 ActivityRecord 关联到小程序 ProcessRecord，并核对 PID、进程名、启动时钟与开机标识，避免跨重启误认同号进程。只清理本服务记录且身份仍一致的小程序进程，不结束主微信或其他小程序。停止 SSH 模式的桥接不删除手机端常驻服务。
 
-脚本未启动时保留 8 秒超时；脚本已确认启动、等待上游响应时，将本次请求总上限放宽至 20 秒，低于宿主 25 秒 RPC 限制。避免批量卖家查询中的慢响应被原来的统一 8 秒超时过早判为会话失效；该设置不保证上游始终及时响应。
+查询串行经过手机，单次失败有限重试并允许一次上下文重建。并发占用手机时返回忙；请求开始后每个 RPC 上限 25 秒，上游响应阶段最多 20 秒。启动和冷恢复可能短暂显示微信，耗时几十秒，不保证上游接口始终及时响应。
 
-桥接启动后主动准备一次手机会话，随后才处理查询；服务刚启动时到达的请求仍需等待准备完成。页面打开后检测运行库、业务模块和登录态就绪，立即继续，不再固定等待 8 秒。
+参考 [Magisk 自启脚本说明](https://topjohnwu.github.io/Magisk/guides.html)、[Android 首次解锁与 Direct Boot](https://developer.android.com/privacy-and-security/direct-boot)、[OpenSSH 授权与限制](https://man.openbsd.org/sshd.8)。
 
-服务内每 5 分钟检查一次手机连接、进程身份和小程序 JS 会话。探针只确认业务函数与登录状态存在，不调用集换社价格接口、不导出登录凭据。正常时短暂恢复 JS 循环完成检查，再按前后台状态暂停；会话失效时最多恢复一次，恢复流程保持原来的锁屏处理。用户查询已占用手机时跳过当次检查，共用同一把锁，避免同时操作手机。
+### 自动恢复与监测
 
-检查失败后，下一次分别等待 10、20、30 分钟，之后最多每 30 分钟重试；成功后恢复为每 5 分钟。手机离线时不尝试打开微信。服务停止会取消等待，并等待正在进行的检查结束后再清理手机会话。日志中的 `background session ready recovered=True` 表示本轮提前恢复了会话，`recovered=False` 表示原会话可用。
+- 每 60 秒检查连接、进程身份和本地 JS 会话；失败最多退避至 120 秒。用户正在查询时跳过本轮，共用同一把锁。
+- 启动、微信版本变化、上下文重建、故障恢复，以及距离上次验证满 5 分钟时，真实查询一个固定版本的价格。默认 ID `119467`，可用 `JHS_HEALTH_VERSION_ID` 调整；无在售价格也是有效响应。不写入价格库或历史。
+- 检查循环捕获异常后继续运行。systemd 监测进度：维护循环或单次 HTTP 操作超过 240 秒未完成时触发重启；整个进程停止响应时由 60 秒 watchdog 发现，异常退出后等待 10 秒重启。恢复必须重新查价验证，不能仅凭端口打开或进程 active 判断。
+- `/v1/health` 要求桥接密钥，返回缓存状态，不直接操作手机。维护时间超过 4 分钟或真实查价验证超过 10 分钟，监测方视为过期。
 
-后台检查可以减少闲置后的冷启动等待，但无法阻止系统在两次检查之间回收进程；查询恰好遇到恢复过程时仍可能等待或返回忙。手机重启后的首次凭据解锁、登录失效和网络中断仍需分别处理。
+官方 QQ 独立运行每分钟监测，沿用管理通知主题中已授权且主动订阅的收件人，不推断数字 QQ 身份，不发送群消息。连续两次异常才提醒，持续故障每小时提醒一次，查价验证通过后提醒恢复；微信更新也会提醒。旧 OneBot 插件不负责官方 QQ 的通知。
 
-### 微信更新和故障通知
+通知先进入既有官方队列，取得 `api_accepted` 回执后才确认状态。排队、处理中和结果不明不算投递成功；队列与回执都持久保存，重启后继续核对。明确失败或过期会重试；结果不明至少等待 10 分钟再尝试，可能产生重复提醒。平台接受不等于已在用户客户端阅读。QQ 平台离线、暂停主动消息或达到配额时，无法保证立即收到提醒。
 
-同一轮后台检查会读取微信的版本号、构建号及安装更新时间。启动、微信发生更新、故障恢复，以及距离上次查价验证超过一小时后，会额外查询一个固定版本的实时价格。默认版本 ID 为 `119467`，可用桥接环境变量 `JHS_HEALTH_VERSION_ID` 调整。检查不会写入卡片库或价格历史；无在售价格属于正常响应。
+通知状态位于 `~/.local/share/sothis-qq/migration/jihuanshe-monitor/`。监测只覆盖当前手机和一张卡的基础查价，不保证全部卡片或卖家备注接口都正常。
 
-Bot 的 `jihuanshe_monitor` 插件每分钟读取一次 `GET /v1/health`。这个接口要求桥接密钥，只返回最近检查结果，不操作手机。微信更新会通知已配置的管理员；连续两次读到故障才提醒，恢复时再提醒一次。同一故障持续期间不重复发送。服务器当前只配置了一位管理员，不发送群消息。投递成功后才保存通知状态，QQ 离线或投递失败会在恢复后重试。
+原因码包括 `connection`（手机通道）、`awaiting_unlock`（需正常解锁）、`runtime_unsupported`（运行库未适配）、`runtime_unavailable`（运行库未就绪）、`business_context`（业务或登录会话）、`price`（实际查价失败）和 `maintenance`（检查循环异常）。版本不兼容不靠反复重连解决。
 
-通知记录保存在 `sothis_bot/data/jihuanshe-monitor/`，按接收人分别保存，重启后仍可去重。首次启用会发送一条当前状态通知。检查时间超过 40 分钟仍未更新也视为异常，以覆盖后台检查卡住的情况；服务连接失败通常在两轮读取后报警。
+### 2026-12-19 实机验收
 
-手机正常在线时，微信更新通常在下一轮 5 分钟检查中发现；离线退避期间可能需要等待最多 30 分钟。独立的上游价格接口故障由每小时的真实查价检查发现。这些检查只覆盖当前手机链路和一张卡的基础查价，不能证明所有卡片、卖家备注接口都正常，也不能在微信安装更新之前判断兼容性。Bot 或 QQ 本身离线时无法立即私聊，要等连接恢复。
+本次为 OPPO Android 16、微信 8.0.80（3204）；当前运行库仍匹配已验证校验值。测试使用独立 HTTP 端口与会话状态，随后切换生产。
 
-健康快照区分 `runtime_unsupported`（运行库尚未适配）、`runtime_unavailable`（运行库未加载或读取失败）、`connection`（手机连接不可用）及 `business_context`（业务会话未就绪）。版本不兼容不能靠重复重连解决；通知会明确需要更新桥接，避免将其误当作网络中断。允许列表更新仍须验证真实价格与卖家详情接口，不以服务 active 或单元测试通过替代实机验收。
+| 场景 | 实际结果 |
+| --- | --- |
+| 手机息屏查价 | 返回真实最低价和集换价，约 3.3 秒，查询后仍息屏 |
+| 结束本服务的小程序进程 | 约 29 秒恢复新进程并重新查价 |
+| 阻断专用 SSH 连接 3 分钟 | 检测到断连、自动重连，实际产生故障提醒 |
+| 服务器桥接进程 SIGSTOP | systemd 自动重启，约 102 秒后真实查价通过 |
+| 手机真实重启 | 修复开机兼容目录后复测：约 57 秒控制通道自动回连，约 202 秒恢复实际查价，未用 ADB 修复 |
+| 官方 QQ 通知 | 初始、故障与恢复通知取得平台 `api_accepted` 回执；不等同于客户端已读 |
 
-## 服务器配置
+首次重启测试失败于 Android 清理兼容目录，人工修复后的结果未计为自动恢复验收；上述重启数据来自随后独立重测。整夜连续运行和设置锁屏密码后的首次解锁尚未实测。
 
-桥接依赖单独安装，不加入 bot 的生产依赖：系统 `adb`，独立 Python 3.11 虚拟环境及本目录 `requirements.txt`。示例路径：
+## SSH 安装与服务器配置
+
+桥接沿用独立 Python 环境和本目录 `requirements.txt`。手机系统 OpenSSH 9.0p1 在本机无法加载生成的密钥，使用独立的 Termux OpenSSH 10.6p2 / OpenSSL 4.1.1 运行包。包来源、版本与 SHA-256 记录在 `android/runtime-packages.json`；维护时应跟进上游安全更新并重新做认证、权限与断线测试。
+
+在 Linux 上用 `python scripts/jihuanshe_bridge/prepare_ssh_runtime.py /明确的输出路径/runtime.tar.gz` 重建，下载固定清单并逐包校验，不执行 deb 安装脚本。包仓库可能移除旧版本，应保留已验证的运行包备份。运行包与私钥分开保存。
+
+手机专用目录 `/data/adb/sothis-jhs/` 权限 700，放置 `runtime/`、准备、控制和监护脚本、配置、固定主机公钥及私钥；私钥和授权文件权限 600。兼容包还需要空的 `/data/data/com.termux/files/usr/var/empty`、`files/home`，以及 `files/usr/bin/bash` 指向 `/system/bin/sh`。Android 会在开机清理未注册应用目录，`prepare-runtime.sh` 因此等系统启动完成后重建专用空目录，并为隔离用户设置目录元数据；父目录保持 root 专用。不安装 Termux 应用，不覆盖已有 Termux 数据；检测到已安装 Termux 时拒绝准备，须单独核验配置。首次解锁前若这些路径尚不可访问，会继续等待，控制通道此时也可能暂时不可用。
+
+1. 通过可信 USB 在手机生成 `tunnel_ed25519` 和 `host_ed25519`；服务器生成 `phone_control_ed25519`。只交换公钥。
+2. 创建独立系统账号 `sothis-jhs-tunnel`，shell 为 nologin，手机公钥授权使用 `restrict,port-forwarding`。应用 `server-sshd.conf.example` 的 Match User 规则：只许两个环回反向端口，拒绝正向转发和所有登录会话；每 15 秒检查存活，连续两次无回应关闭旧连接并释放端口。先 `sshd -t` 和 `sshd -T -C ...` 验证，再 reload，保留原管理连接及配置备份。反向端口必须空闲。
+3. 手机授权文件给服务器控制公钥加 `restrict`，使用本目录 `android/sshd_config`；固定授权文件通过 root 的 AuthorizedKeysCommand 读取，以兼容 Android `/data` 的系统所有权，仍启用 StrictModes。填充两个 `ssh_config.example`，经可信连接固定双方主机公钥。
+4. 将 `prepare-runtime.sh`、`control.sh`、`supervise.sh` 安装到专用目录（权限 700）。放置已核验的 Frida 服务端 `/data/local/tmp/sothis-jhs-frida`（权限 700），先手动运行监护，再验证服务器能执行 `ssh -F ~/.config/jihuanshe-bridge/ssh_config -T jhs-phone ping` 且任意命令被拒绝。
+5. 将 `android/99-sothis-jhs.sh` 安装为 `/data/adb/service.d/99-sothis-jhs.sh`（权限 700）。不改其他 Magisk 自启脚本。
+
+服务器桥接配置示例（配置文件权限 600，不提交真实凭据）：
 
 ```text
-/home/xyk/.local/share/jihuanshe-bridge/.venv
-/home/xyk/.local/share/jihuanshe-bridge/frida-server
-/home/xyk/.local/share/jihuanshe-bridge/state
-/home/xyk/.config/jihuanshe-bridge/env
-```
-
-`env` 权限 600，目录权限 700。内容使用实际地址及随机生成的至少 32 字符密钥，禁止提交到 Git：
-
-```dotenv
-JHS_ADB_SERIAL=PHONE_IP:ADB_PORT
-JHS_FRIDA_BINARY=/home/xyk/.local/share/jihuanshe-bridge/frida-server
+JHS_TRANSPORT=ssh
+JHS_SSH_CONFIG=/home/xyk/.config/jihuanshe-bridge/ssh_config
+JHS_FRIDA_PORT=19246
 JHS_STATE_DIR=/home/xyk/.local/share/jihuanshe-bridge/state
 JHS_ACCESS_TOKEN=REPLACE_WITH_RANDOM_BRIDGE_SECRET
 ```
 
-bot 的 `.env.prod` 设置 `JIHUANSHE_BRIDGE_URL=http://127.0.0.1:8791`、`JIHUANSHE_BRIDGE_TOKEN`（相同桥接密钥）、`JIHUANSHE_BRIDGE_TIMEOUT=120`。服务只监听 `127.0.0.1`，不开放公网端口。手机 Frida 只监听本机环回，经 ADB 转发访问。
+`JHS_TRANSPORT=adb` 仍保留维修路径，需要原有 `JHS_ADB_SERIAL`、`JHS_FRIDA_BINARY`，该模式停止时会清理它管理的服务端。不要让 ADB 和 SSH 两个桥接同时操作一台手机。
 
-复制本目录 systemd 单元至 `/etc/systemd/system/jihuanshe-bridge.service`，核对用户和路径后执行 `systemctl daemon-reload`、`systemctl enable --now jihuanshe-bridge.service`。部署脚本始终重启 bot；桥接单元存在时，仅在桥接运行文件变化或服务未运行时重启桥接。普通 bot 和文档更新保留手机会话。修改仓库外的桥接配置后仍需手动重启该单元。只有监听成功不代表手机可查，验收需要通过两个实际查询端点。
+复制 systemd 单元至 `/etc/systemd/system/jihuanshe-bridge.service`，核对用户、路径和回滚文件后执行 daemon-reload 与重启。官方 QQ 继续使用现有 `services.json` 的环回 bridge_url 和 systemd `sothis-qq-jhs-token` 凭据；此次不更换 HTTP 密钥。普通 main 推送会更新共享后台，但官方 QQ 独立 release 需要另行更新并保留既有差异。
 
 固定接口均要求 `Authorization: Bearer <桥接密钥>`：
 
@@ -93,7 +109,7 @@ bot 的 `.env.prod` 设置 `JIHUANSHE_BRIDGE_URL=http://127.0.0.1:8791`、`JIHUA
 
 ## 回滚
 
-停止并禁用桥接单元，恢复变更前保存的 `.env.prod`，回退对应 bot 代码后重启 `sothis-bot.service`。价格数据库没有迁移或写入变更。服务器新增 ADB 授权如需撤销，仅移除服务器对应公钥，保留原电脑公钥；应通过原电脑连接操作，不能盲目覆盖备份导致随后新增的授权丢失。独立环境与状态位于 bot 仓库之外，不受部署的 `git clean` 影响。
+先通过保留的 USB 维修通道操作。在手机创建 `/data/adb/sothis-jhs/disabled` 并停止已核对 PID 的专用监护进程，停用 `99-sothis-jhs.sh`；停用服务器专用通道账号的公钥并回退本任务追加的 Match User 配置，保留其他账号及授权。恢复桥接 env、systemd 单元与代码备份，daemon-reload 后重启；官方 QQ 将 current 指针切回旧 release。原无线 ADB 可能仍不可用，回滚恢复的是原配置，不承诺原链路恢复。专用密钥和运行包确认不再使用后再清理；Termux 兼容路径只清理本任务创建且仍为空或仍为该符号链接的项目，不删除后来安装的应用数据。没有迁移或写入价格数据库和历史。
 
 
 ### 简中版本查价

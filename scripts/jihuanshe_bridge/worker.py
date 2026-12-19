@@ -3,7 +3,9 @@ import hmac
 import json
 import logging
 import os
+import re
 import signal
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,8 +20,10 @@ SUPPORTED_RUNTIME_SHA256 = {
     '9b9257b9d57c5ebed49b24d7802f6d15de8c2bc896d723f8c994aabad7b0b87c': '8.0.79',
     'a88cb7b86e05eb0b814b6d21b48a49bd05cdc3aa69e17a232d7323eb22a7f395': '8.0.80',
 }
-SESSION_CHECK_INTERVAL = 300
-SESSION_RETRY_MAX = 1800
+SESSION_CHECK_INTERVAL = 60
+SESSION_RETRY_MAX = 120
+PRICE_CHECK_INTERVAL = 300
+PROGRESS_TIMEOUT = 240
 # 只确认当前 JS 环境可执行且已登录，不调用 cloudRequest，也不返回登录凭据。
 SESSION_PROBE = '''(function(){
     let ready=false;
@@ -50,27 +54,64 @@ class RuntimeCompatibilityError(RuntimeError):
     """运行库尚未验证；不能按临时网络故障报告。"""
 
 
+class UnlockRequiredError(RuntimeError):
+    """系统要求用户正常解锁，后台等待而不操作凭据。"""
+
+
+def notify_systemd(message):
+    address = os.getenv('NOTIFY_SOCKET')
+    if address:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as connection:
+            connection.connect('\0' + address[1:] if address.startswith('@') else address)
+            connection.sendall(message.encode('ascii'))
+
+
+def supervise(worker, stop_event):
+    while not stop_event.wait(10):
+        if worker.watchdog_ready():
+            notify_systemd('WATCHDOG=1')
+        else:
+            logging.error('bridge progress stalled; requesting supervised restart')
+            notify_systemd('WATCHDOG=trigger')
+            return
+
+
 class Worker:
     def __init__(self):
         self.phone = Phone()
         self.directory = Path(os.environ['JHS_STATE_DIR'])
         self.directory.mkdir(parents=True, exist_ok=True)
         self.state_file = self.directory / 'phone-session.json'
+        self.sleep_file = self.directory / 'restore-sleep'
         self.session = self.script = self.device = None
         self.identity = None
         self.last_failure = 0.0
         self.session_failure_reason = None
         self.lock = threading.Lock()
+        self.maintenance_progress = time.monotonic()
+        self.operation_started = None
         self.health = {'ok': None, 'checked_at': 0, 'version': None, 'price_checked_at': 0}
         self.health_version_id = int(os.getenv('JHS_HEALTH_VERSION_ID', '119467'))
         bridge = (Path(frida_tools.__file__).parent / 'bridges/java.js').read_text(encoding='utf-8')
         self.java = 'var Java=(function(){' + bridge + ';return bridge;})();\n'
         # 异常退出后，先清理由本服务记录且启动时钟仍一致的旧探针进程。
         if self.state_file.exists():
-            self.identity = json.loads(self.state_file.read_text(encoding='utf-8'))
+            try:
+                identity = json.loads(self.state_file.read_text(encoding='utf-8'))
+                if (not isinstance(identity, dict) or type(identity.get('pid')) is not int
+                        or identity['pid'] <= 0 or not isinstance(identity.get('ticks'), str)
+                        or not identity['ticks'].isascii() or not identity['ticks'].isdigit()
+                        or not isinstance(identity.get('name'), str)
+                        or not re.fullmatch(r'com\.tencent\.mm:appbrand[0-9]+', identity['name'])):
+                    raise ValueError('invalid saved identity')
+                self.identity = identity
+            except (OSError, ValueError):
+                logging.warning('saved phone identity unavailable; no old process will be killed')
 
     def save_identity(self):
-        self.state_file.write_text(json.dumps(self.identity), encoding='utf-8')
+        temporary = self.state_file.with_suffix('.tmp')
+        temporary.write_text(json.dumps(self.identity), encoding='utf-8')
+        temporary.replace(self.state_file)
 
     def drop(self):
         try:
@@ -92,27 +133,24 @@ class Worker:
 
     def unlock(self):
         self.phone.adb('shell', 'input', 'keyevent', '224')
-        pid = int(self.phone.adb('shell', 'pidof', 'com.android.systemui'))
-        session = self.device.attach(pid)
-        script = session.create_script(self.java + (BASE / 'unlock.js').read_text(encoding='utf-8'))
-        try:
-            script.load()
-            rpc(script.exports_sync.unlock)
-        finally:
-            script.unload()
-            session.detach()
+        self.phone.adb('shell', 'wm', 'dismiss-keyguard', check=False)
         time.sleep(1)
         if self.phone.locked():
-            raise RuntimeError('unlock not confirmed')
+            raise UnlockRequiredError('user unlock required')
 
     def recover(self):
         if time.monotonic() - self.last_failure < 30:
             raise RuntimeError('recovery cooling down')
-        was_locked = None
+        self.health = {**getattr(self, 'health', {}), 'ok': False,
+                       'reason': 'recovering', 'checked_at': time.time()}
+        was_locked = was_asleep = None
+        sleep_file = getattr(self, 'sleep_file', None)
         started = time.monotonic()
         stage = 'connect'
         try:
             self.phone.connect()
+            if self.phone.user_unlocked() is False:
+                raise UnlockRequiredError('first unlock required')
             stage = 'drop_context'
             self.drop()
             stage = 'start_frida'
@@ -120,6 +158,11 @@ class Worker:
             self.device = frida.get_device_manager().add_remote_device(f'127.0.0.1:{self.phone.port}')
             stage = 'keyguard'
             was_locked = self.phone.locked()
+            was_asleep = bool(sleep_file and sleep_file.exists()) or self.phone.asleep()
+            if was_asleep is True:
+                if sleep_file:
+                    sleep_file.touch(mode=0o600)
+                self.phone.adb('shell', 'input', 'keyevent', '224')
             if was_locked:
                 stage = 'unlock'
                 self.unlock()
@@ -165,7 +208,8 @@ class Worker:
                          time.monotonic() - started, time.monotonic() - ready_started)
         except Exception as error:
             self.session_failure_reason = (
-                'runtime_unsupported' if isinstance(error, RuntimeCompatibilityError)
+                'awaiting_unlock' if isinstance(error, UnlockRequiredError)
+                else 'runtime_unsupported' if isinstance(error, RuntimeCompatibilityError)
                 else {'connect': 'connection', 'runtime_version': 'runtime_unavailable',
                       'business_context': 'business_context'}.get(stage, 'session')
             )
@@ -177,9 +221,18 @@ class Worker:
         finally:
             if was_locked is not None:
                 # UI 恢复只在会话丢失时运行，保留进入恢复前的锁屏状态。
-                self.phone.adb('shell', 'input', 'keyevent', '3', check=False)
-                if was_locked:
-                    self.phone.adb('shell', 'input', 'keyevent', '223', check=False)
+                try:
+                    self.phone.adb('shell', 'input', 'keyevent', '3')
+                except Exception:
+                    logging.warning('phone home restoration unavailable')
+                if was_locked or was_asleep is True:
+                    try:
+                        self.phone.adb('shell', 'input', 'keyevent', '223')
+                    except Exception:
+                        logging.warning('phone sleep restoration pending')
+                    else:
+                        if sleep_file:
+                            sleep_file.unlink(missing_ok=True)
 
     def pause_background(self):
         if self.script:
@@ -190,7 +243,7 @@ class Worker:
                 pass
 
     def warmup(self):
-        # 启动时准备一次；后续检查只确认会话，不定时查价。
+        # 启动时准备一次；实际查价验证由 update_health 管理。
         started = time.monotonic()
         try:
             self.recover()
@@ -244,20 +297,20 @@ class Worker:
                 self.lock.release()
 
     def update_health(self, session_ready):
-        """复用会话检查；每小时及升级后只查一个版本，不写入卡价数据库。"""
+        """复用会话检查；每五分钟及升级后查一个版本，不写入卡价数据库。"""
         if session_ready is None or not self.lock.acquire(blocking=False):
             return
         previous = self.health
         status = {**previous, 'ok': False, 'checked_at': time.time(),
                   'reason': getattr(self, 'session_failure_reason', None) or 'session'}
         try:
-            status['version'] = self.phone.wechat_version()
             if not session_ready:
                 return
+            status['version'] = self.phone.wechat_version()
             status['reason'] = 'price'
             due = (status['version'] != previous.get('version')
                    or not previous.get('ok')
-                   or time.time() - previous.get('price_checked_at', 0) >= 3600)
+                   or time.time() - previous.get('price_checked_at', 0) >= PRICE_CHECK_INTERVAL)
             if due:
                 result = self.prices([self.health_version_id])
                 rows = result.get('prices', [])
@@ -271,6 +324,7 @@ class Worker:
         except Exception as error:
             logging.warning('health check failed reason=%s error=%s', status['reason'], type(error).__name__)
         finally:
+            status['checked_at'] = time.time()
             self.health = status
             self.pause_background()
             self.lock.release()
@@ -279,13 +333,26 @@ class Worker:
         delay = SESSION_CHECK_INTERVAL
         logging.info('background session checks enabled interval_seconds=%d', delay)
         while not stop_event.wait(delay):
-            result = self.check_session()
-            self.update_health(result)
+            try:
+                result = self.check_session()
+                self.update_health(result)
+            except Exception as error:
+                logging.error('background maintenance failed: %s', type(error).__name__)
+                self.health = {**self.health, 'ok': False, 'checked_at': time.time(), 'reason': 'maintenance'}
+                result = False
+            finally:
+                self.maintenance_progress = time.monotonic()
             if result is True:
                 delay = SESSION_CHECK_INTERVAL
             elif result is False:
                 delay = min(delay * 2, SESSION_RETRY_MAX)
                 logging.warning('background session retry seconds=%d', delay)
+
+    def watchdog_ready(self, *, now=None):
+        now = time.monotonic() if now is None else now
+        return (0 <= now - self.maintenance_progress < PROGRESS_TIMEOUT
+                and (self.operation_started is None
+                     or 0 <= now - self.operation_started < PROGRESS_TIMEOUT))
 
     def query(self, template: str, payload: dict):
         code = (BASE / template).read_text(encoding='utf-8').replace('__INPUT__', json.dumps(payload, ensure_ascii=True))
@@ -522,6 +589,7 @@ def create_server(worker, token, port):
                 self.respond(503, {'error': 'busy'})
                 return
             try:
+                worker.operation_started = time.monotonic()
                 self.respond(200, operation())
             except SourceValidationError as error:
                 logging.warning('catalog validation failed: %s', str(error))
@@ -530,6 +598,7 @@ def create_server(worker, token, port):
                 logging.warning('request failed: %s', type(error).__name__)
                 self.respond(503, {'error': 'unavailable'})
             finally:
+                worker.operation_started = None
                 worker.lock.release()
 
     return ThreadingHTTPServer(('127.0.0.1', port), Handler)
@@ -549,15 +618,20 @@ def main():
         maintenance_stop = threading.Event()
         maintenance = threading.Thread(target=worker.maintain_session, args=(maintenance_stop,),
                                        name='jhs-session-check', daemon=True)
+        watchdog = threading.Thread(target=supervise, args=(worker, maintenance_stop),
+                                    name='jhs-watchdog', daemon=True)
         def stop(*unused):
             maintenance_stop.set()
             threading.Thread(target=server.shutdown, daemon=True).start()
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         try:
+            notify_systemd('READY=1')
+            watchdog.start()
             logging.info('bridge preparing phone context')
             worker.warmup()
             worker.update_health(worker.check_session())
+            worker.maintenance_progress = time.monotonic()
             maintenance.start()
             logging.info('bridge accepting requests on loopback')
             server.serve_forever()

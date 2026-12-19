@@ -65,3 +65,39 @@ def test_missing_runtime_is_distinguished_from_unsupported(recovery):
         worker.recover()
     agent.exports_sync.init.assert_not_called()
     assert worker.session_failure_reason == 'runtime_unavailable'
+
+
+def test_cold_recovery_wakes_unlocked_sleeping_phone_and_restores_sleep(recovery):
+    worker, probe, agent = recovery
+    worker.phone.root.return_value = NEW_RUNTIME + '  runtime.so'
+    worker.phone.asleep.return_value = True
+    worker.health = {'ok': True, 'price_checked_at': 500}
+    worker.recover()
+    calls = [call.args for call in worker.phone.adb.call_args_list]
+    assert ('shell', 'input', 'keyevent', '224') in calls
+    assert calls[-1] == ('shell', 'input', 'keyevent', '223')
+    assert worker.health['ok'] is False  # Only a fresh real price probe confirms recovery.
+
+
+def test_first_unlock_waits_without_opening_wechat(recovery):
+    worker, probe, agent = recovery
+    worker.phone.user_unlocked.return_value = False
+    with pytest.raises(RuntimeError):
+        worker.recover()
+    worker.phone.open_miniapp.assert_not_called()
+    agent.exports_sync.init.assert_not_called()
+    assert worker.session_failure_reason == 'awaiting_unlock'
+
+
+def test_lost_connection_keeps_sleep_restoration_for_next_start(recovery, tmp_path):
+    worker, probe, agent = recovery
+    worker.phone.root.return_value = NEW_RUNTIME + '  runtime.so'
+    worker.phone.asleep.return_value = True
+    worker.sleep_file = tmp_path / 'restore-sleep'
+    def command(*args, **kwargs):
+        if args[-1] in {'3', '223'}:
+            raise RuntimeError('connection lost')
+    worker.phone.adb.side_effect = command
+    worker.recover()
+    assert worker.sleep_file.exists()
+    assert worker.phone.adb.call_args.args[-1] == '223'

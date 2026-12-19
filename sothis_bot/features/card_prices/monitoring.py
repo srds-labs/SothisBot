@@ -4,6 +4,14 @@ import logging
 import time
 from pathlib import Path
 
+SESSION_MAX_AGE = 240
+PRICE_MAX_AGE = 600
+REMINDER_INTERVAL = 3600
+
+
+def fresh(timestamp, now, maximum):
+    return type(timestamp) in (int, float) and 0 <= now - timestamp <= maximum
+
 
 class HealthNotifications:
     def __init__(self, path: Path):
@@ -22,10 +30,13 @@ class HealthNotifications:
         """投递成功才确认通知；失败会在下轮重试。"""
         now = time.time() if now is None else now
         state = dict(self.state)
+        if state.get('alerted'):
+            state.setdefault('last_alert_at', now)
         messages = []
         version = health.get('version') if health else None
         ready = bool(health and health.get('ok') is True
-                     and 0 <= now - health.get('checked_at', 0) <= 2400)
+                     and fresh(health.get('checked_at'), now, SESSION_MAX_AGE)
+                     and fresh(health.get('price_checked_at'), now, PRICE_MAX_AGE))
         if version:
             old = state.get('version')
             if old and old != version:
@@ -41,11 +52,14 @@ class HealthNotifications:
             state.update(alerted=False, initialized=True)
         else:
             state['failures'] = min(2, state.get('failures', 0) + 1)
-            if state['failures'] >= 2 and not state.get('alerted'):
+            if state['failures'] >= 2 and (not state.get('alerted')
+                    or now - state.get('last_alert_at', now) >= REMINDER_INTERVAL):
                 if not health:
                     detail = '无法连接手机桥接服务。'
-                elif now - health.get('checked_at', 0) > 2400:
+                elif not fresh(health.get('checked_at'), now, SESSION_MAX_AGE):
                     detail = '后台检查长时间没有完成。'
+                elif health.get('ok') is True and not fresh(health.get('price_checked_at'), now, PRICE_MAX_AGE):
+                    detail = '实际查价验证已过期。'
                 elif health.get('reason') == 'price':
                     detail = '小程序会话可用，但实际查价失败。'
                 elif health.get('reason') == 'runtime_unsupported':
@@ -53,13 +67,15 @@ class HealthNotifications:
                 elif health.get('reason') == 'runtime_unavailable':
                     detail = '微信小程序运行环境未就绪，自动恢复尚未成功。'
                 elif health.get('reason') == 'connection':
-                    detail = '手机离线或无线调试连接不可用。'
+                    detail = '手机离线或连接通道不可用。'
+                elif health.get('reason') == 'awaiting_unlock':
+                    detail = '手机需要正常解锁，解锁后会自动重试。'
                 elif health.get('reason') == 'business_context':
                     detail = '小程序业务会话不可用，请确认集换社已登录。'
                 else:
                     detail = '手机连接或小程序会话检查失败，自动恢复尚未成功。'
                 messages.append('集换社查询异常：' + detail + '恢复后会再通知你。')
-                state.update(alerted=True, initialized=True)
+                state.update(alerted=True, initialized=True, last_alert_at=now)
         if messages:
             await send('\n'.join(messages))
         self.path.parent.mkdir(parents=True, exist_ok=True)

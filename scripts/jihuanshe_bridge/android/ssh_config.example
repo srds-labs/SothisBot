@@ -1,0 +1,22 @@
+Host jhs-server
+    HostName SERVER_ADDRESS
+    Port 22
+    User SERVER_USER
+    IdentityFile /data/adb/sothis-jhs/tunnel_ed25519
+    IdentitiesOnly yes
+    IdentityAgent none
+    BatchMode yes
+    UserKnownHostsFile /data/adb/sothis-jhs/known_hosts
+    GlobalKnownHostsFile /dev/null
+    HostKeyAlias sothis-jhs-server
+    StrictHostKeyChecking yes
+    UpdateHostKeys no
+    ConnectTimeout 10
+    ServerAliveInterval 15
+    ServerAliveCountMax 2
+    TCPKeepAlive yes
+    ExitOnForwardFailure yes
+    RemoteForward 127.0.0.1:19245 127.0.0.1:2222
+    RemoteForward 127.0.0.1:19246 127.0.0.1:27042
+    RequestTTY no
+    LogLevel ERROR

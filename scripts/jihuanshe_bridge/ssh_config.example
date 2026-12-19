@@ -1,0 +1,17 @@
+Host jhs-phone
+    HostName 127.0.0.1
+    Port 19245
+    User root
+    IdentityFile /home/xyk/.config/jihuanshe-bridge/phone_control_ed25519
+    IdentitiesOnly yes
+    IdentityAgent none
+    BatchMode yes
+    UserKnownHostsFile /home/xyk/.config/jihuanshe-bridge/phone_known_hosts
+    GlobalKnownHostsFile /dev/null
+    HostKeyAlias sothis-jhs-phone
+    StrictHostKeyChecking yes
+    UpdateHostKeys no
+    ConnectTimeout 8
+    ServerAliveInterval 5
+    ServerAliveCountMax 2
+    LogLevel ERROR

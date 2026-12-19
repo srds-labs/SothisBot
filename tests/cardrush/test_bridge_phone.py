@@ -65,3 +65,46 @@ def test_open_miniapp_rejects_stale_or_wrong_process(monkeypatch, activities):
     phone, _ = load_phone(monkeypatch, activities)
     with pytest.raises(RuntimeError):
         phone.open_miniapp()
+
+
+def test_ssh_transport_uses_only_restricted_operations(monkeypatch):
+    from types import SimpleNamespace
+    phone, _ = load_phone(monkeypatch, ACTIVITIES)
+    module = __import__('sys').modules.get(phone.__class__.__module__)
+    # load_phone uses an unregistered module; reload for subprocess substitution.
+    spec = importlib.util.spec_from_file_location('ssh_phone', 'scripts/jihuanshe_bridge/phone.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv('JHS_TRANSPORT', 'ssh')
+    monkeypatch.setenv('JHS_SSH_CONFIG', '/synthetic/ssh_config')
+    monkeypatch.delenv('JHS_ADB_SERIAL', raising=False)
+    monkeypatch.delenv('JHS_FRIDA_BINARY', raising=False)
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout=b'ready\n')
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    phone = module.Phone()
+    phone.connect()
+    assert calls[-1] == ['ssh', '-F', '/synthetic/ssh_config', '-T', 'jhs-phone', 'ping']
+    assert phone.adb('exec-out', 'screencap', '-p', binary=True) == b'ready\n'
+    phone.root('cat /proc/123/stat')
+    assert calls[-1][-1] == 'proc-stat 123'
+    for command in ['id', 'cat /data/private', 'kill 123; id']:
+        with pytest.raises(ValueError):
+            phone.root(command)
+    with pytest.raises(ValueError):
+        phone.ssh('digest', '/data/a;id')
+    count = len(calls)
+    phone.close()
+    assert len(calls) == count  # Stopping the worker cannot remove boot daemons.
+
+
+def test_reboot_identity_cannot_kill_another_process_with_same_pid(monkeypatch):
+    from unittest.mock import Mock
+    phone, _ = load_phone(monkeypatch, ACTIVITIES)
+    old = {'pid': 123, 'name': 'com.tencent.mm:appbrand0', 'ticks': '456', 'boot': 'old-boot'}
+    phone.identity = Mock(return_value={**old, 'boot': 'new-boot'})
+    phone.root = Mock()
+    phone.kill_owned(old)
+    phone.root.assert_not_called()

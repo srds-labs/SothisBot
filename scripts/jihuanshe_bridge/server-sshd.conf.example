@@ -1,0 +1,16 @@
+# Append to sshd_config after checking the effective configuration with sshd -T.
+Match User sothis-jhs-tunnel
+    AuthenticationMethods publickey
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AllowTcpForwarding remote
+    AllowStreamLocalForwarding no
+    PermitListen 127.0.0.1:19245 127.0.0.1:19246
+    PermitOpen none
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTTY no
+    MaxSessions 0
+    ClientAliveInterval 15
+    ClientAliveCountMax 2
+Match all
