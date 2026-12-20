@@ -46,6 +46,79 @@ def worker(module):
     return result
 
 
+def test_stalled_price_recovers_within_observer_budget(module, worker):
+    # 复现两次各等 20 秒，再花 16 秒重建会话的故障。
+    elapsed = [0]
+
+    def stuck(code):
+        elapsed[0] += 20
+        return {'status': 'timeout', 'stage': 'waiting_price'}
+
+    def fresh(code):
+        elapsed[0] += 2
+        return {'status': 'done', 'prices': [{'id': 7, 'market_price': 1, 'min_price': 1}]}
+
+    worker.script.exports_sync.query.side_effect = stuck
+    worker.drop = Mock(side_effect=lambda: setattr(worker, 'script', None))
+    initial = worker.script
+
+    def restore():
+        elapsed[0] += 16
+        worker.script = initial
+        worker.script.exports_sync.query.side_effect = fresh
+        worker.health = {'ok': False, 'reason': 'recovering'}
+
+    worker.recover.side_effect = restore
+    worker.query = module.Worker.query.__get__(worker)
+    assert worker.prices([7])['prices'][0].get('market_price') == 1
+    worker.recover.assert_called_once()
+    assert elapsed[0] < 50
+    assert worker.health['ok'] and worker.health['price_checked_at'] > 0
+
+
+def test_still_stuck_after_rebuild_is_unhealthy_and_bounded(module, worker):
+    session = worker.script
+    session.exports_sync.query.return_value = {'status': 'timeout', 'stage': 'waiting_price'}
+    worker.query = module.Worker.query.__get__(worker)
+    worker.drop = Mock(side_effect=lambda: setattr(worker, 'script', None))
+    worker.recover.side_effect = lambda: setattr(worker, 'script', session)
+    assert worker.prices([7])['prices'] == [{'id': 7, 'error': True}]
+    assert session.exports_sync.query.call_count == 2
+    worker.recover.assert_called_once()
+    assert not worker.health['ok']
+
+
+def test_live_quote_renews_health_without_duplicate_probe(module, worker):
+    worker.phone.wechat_version.return_value = 'same'
+    worker.health = {'version': 'same', 'ok': True, 'price_checked_at': 1}
+    worker.query.return_value = {'prices': [{'id': 7, 'min_price': None, 'market_price': None}]}
+    worker.prices([7])
+    worker.health_version_id = 7
+    module.Worker.update_health(worker, True)
+    assert worker.health['ok']
+    worker.query.assert_called_once()
+
+
+@pytest.mark.parametrize('row', [{'id': 7, 'error': True}, {'id': 7}, {'id': 8}])
+def test_bad_quote_does_not_refresh_health(worker, row):
+    worker.query.return_value = {'prices': [row]}
+    worker.prices([7])
+    assert not worker.health.get('price_checked_at')
+
+
+def test_late_quote_cannot_reverse_transport_loss(worker):
+    worker._transport_generation = 1
+
+    def quote(*args):
+        worker._transport_generation = None
+        worker.health = {'ok': False, 'reason': 'connection'}
+        return {'prices': [{'id': 7, 'market_price': 1, 'min_price': 1}]}
+
+    worker.query.side_effect = quote
+    worker.prices([7])
+    assert worker.health == {'ok': False, 'reason': 'connection'}
+
+
 def test_scan_replaces_checks_until_idle_and_renews_display(module, worker, monkeypatch):
     now = [100.]
     monkeypatch.setattr(module.time, 'monotonic', lambda: now[0])

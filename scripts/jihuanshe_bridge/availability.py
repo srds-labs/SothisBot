@@ -11,6 +11,8 @@ from collections import Counter
 from pathlib import Path
 
 INTERVALS = {'health': 10, 'price': 60}
+DEFERRED = ('deferred_busy', 'deferred_scan')
+PRICE_TIMEOUT = 50
 
 
 def probe(base_url, token, kind, version_id, *, now=time.time):
@@ -21,12 +23,15 @@ def probe(base_url, token, kind, version_id, *, now=time.time):
         headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
     result = {'ok': False, 'reason': 'http'}
     try:
-        with urllib.request.urlopen(request, timeout=5 if kind == 'health' else 50) as response:
+        with urllib.request.urlopen(request, timeout=5 if kind == 'health' else PRICE_TIMEOUT) as response:
             body = json.loads(response.read(65536))
         if kind == 'health':
             fresh = (0 <= now() - body.get('checked_at', 0) <= 90
                      and 0 <= now() - body.get('price_checked_at', 0) <= 180)
             result['ok'] = body.get('ok') is True and fresh
+            scan = body.get('scan_checked_at')
+            if result['ok'] and isinstance(scan, (float, int)) and 0 <= now() - scan < INTERVALS['health']:
+                result['recent_scan'] = True
             allowed = {'ready', 'recovering', 'connection', 'session', 'price', 'maintenance',
                        'awaiting_unlock', 'runtime_unsupported', 'runtime_unavailable', 'business_context'}
             result['reason'] = body.get('reason') if body.get('reason') in allowed else 'not_ready'
@@ -47,6 +52,25 @@ def probe(base_url, token, kind, version_id, *, now=time.time):
     return {**result, 'latency_seconds': round(time.monotonic() - started, 3)}
 
 
+def sample_slot(base_url, token, kind, version_id, slot_end):
+    """只重试还没碰手机的让路响应，给实查留出完整的 50 秒。"""
+    started = time.time()
+    result = probe(base_url, token, kind, version_id)
+    first = result['reason']
+    if kind == 'price' and first in DEFERRED:
+        result['first_deferred'] = first
+        for delay in (2, 3, 3):
+            if result['reason'] not in DEFERRED or time.time() + delay + PRICE_TIMEOUT > slot_end:
+                break
+            time.sleep(delay)
+            if time.time() + PRICE_TIMEOUT > slot_end:
+                break
+            started = time.time()
+            result = probe(base_url, token, kind, version_id)
+            result['first_deferred'] = first
+    return dict(result, started_at=started, finished_at=time.time())
+
+
 def summarize(metadata, rows, *, now=None):
     end = min(metadata['ends_at'], time.time() if now is None else now)
     duration = max(0, end - metadata['started_at'])
@@ -58,8 +82,10 @@ def summarize(metadata, rows, *, now=None):
                  and type(row.get('slot')) is int and 0 <= row['slot'] < expected}
         deferred = Counter()
         if kind == 'price':
+            initial = Counter(row['first_deferred'] for row in slots.values()
+                              if row.get('first_deferred') in DEFERRED)
             for slot, row in list(slots.items()):
-                if row.get('ok') is None and row.get('reason') in ('deferred_busy', 'deferred_scan'):
+                if row.get('ok') is None and row.get('reason') in DEFERRED:
                     deferred[row['reason']] += 1
                     del slots[slot]
         good = sum(row.get('ok') is True for row in slots.values())
@@ -81,7 +107,10 @@ def summarize(metadata, rows, *, now=None):
         }
         if kind == 'price':
             report[kind]['deferred_in_unknown'] = dict(deferred)
+            report[kind]['initial_deferred'] = dict(initial)
         if kind == 'health':
+            report[kind]['recent_scan_samples'] = sum(
+                r.get('ok') is True and r.get('recent_scan') is True for r in slots.values())
             # 每份快照最多代表之后一个采样周期；延迟/重启留下的空档不能被补采填平。
             timeline = sorted((r for r in slots.values() if isinstance(r.get('finished_at'), (int, float))
                                and metadata['started_at'] <= r['finished_at'] <= end),
@@ -143,8 +172,9 @@ def observe(directory, duration, base_url, version_id):
             while time.time() < metadata['ends_at']:
                 slot = int((time.time() - metadata['started_at']) // interval)
                 if (kind, slot) not in written:
-                    row = {'kind': kind, 'slot': slot, 'started_at': time.time(),
-                           **probe(base_url, token, kind, version_id), 'finished_at': time.time()}
+                    slot_end = min(metadata['ends_at'], metadata['started_at'] + (slot + 1) * interval)
+                    row = {'kind': kind, 'slot': slot,
+                           **sample_slot(base_url, token, kind, version_id, slot_end)}
                     with write_lock:
                         with samples.open('a', encoding='utf-8') as stream:
                             stream.write(json.dumps(row, separators=(',', ':')) + '\n')

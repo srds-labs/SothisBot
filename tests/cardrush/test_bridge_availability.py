@@ -75,6 +75,43 @@ def test_idle_probe_skips_are_visible_and_never_pass_as_real_prices(module, monk
     assert report['deferred_in_unknown'] == {'deferred_scan': 1}
 
 
+@pytest.mark.parametrize('outcome', [True, False, None])
+def test_busy_slot_retries_only_deferrals_and_counts_one_result(module, monkeypatch, outcome):
+    now = [100.]
+    monkeypatch.setattr(module.time, 'time', lambda: now[0])
+    monkeypatch.setattr(module.time, 'sleep', lambda delay: now.__setitem__(0, now[0] + delay))
+    calls = []
+
+    def sample(*args):
+        calls.append(now[0])
+        ok = outcome if len(calls) > 1 else None
+        return dict(ok=ok, reason='deferred_busy' if ok is None else 'ready' if ok else 'price',
+                    latency_seconds=.1)
+    monkeypatch.setattr(module, 'probe', sample)
+    row = module.sample_slot('url', 'synthetic', 'price', 7, 160)
+    assert len(calls) == (4 if outcome is None else 2)
+    assert row['ok'] is outcome and row['first_deferred'] == 'deferred_busy'
+    assert row['latency_seconds'] == .1 and now[0] <= 110
+    report = module.summarize({'started_at': 100, 'ends_at': 160},
+                              [dict(row, kind='price', slot=0)], now=160)['price']
+    assert report['success'] == int(outcome is True)
+    assert report['unknown'] == int(outcome is None)
+    assert report['initial_deferred'] == {'deferred_busy': 1}
+
+
+def test_recent_scan_is_separate_from_actual_price_slots(module, monkeypatch):
+    data = {'ok': True, 'checked_at': 999, 'price_checked_at': 999,
+            'scan_checked_at': 999, 'reason': 'ready'}
+    monkeypatch.setattr(module.urllib.request, 'urlopen',
+                        lambda *a, **k: io.BytesIO(json.dumps(data).encode()))
+    recent = module.probe('http://127.0.0.1:1', 'synthetic', 'health', 7, now=lambda: 1000)
+    older = module.probe('http://127.0.0.1:1', 'synthetic', 'health', 7, now=lambda: 1010)
+    rows = [dict(row, kind='health', slot=i) for i, row in enumerate([recent, older])]
+    report = module.summarize({'started_at': 1000, 'ends_at': 1020}, rows, now=1020)
+    assert report['health']['recent_scan_samples'] == 1
+    assert report['price']['success'] == 0 and report['price']['unknown'] == 1
+
+
 def test_unreachable_worker_is_failed_sample(module, monkeypatch):
     def fail(*args, **kwargs):
         raise OSError('sensitive details must not be recorded')

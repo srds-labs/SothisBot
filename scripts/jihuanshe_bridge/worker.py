@@ -35,6 +35,8 @@ PANEL_RELEASE_SECONDS = 6  # 手机端每 5 秒检查一次 stop。
 SESSION_RETRY_INTERVAL = 5
 BLOCKED_RETRY_INTERVAL = 30
 PRICE_CHECK_INTERVAL = 60
+# 典型超时、重建和重查共约 38 秒，给 90 秒客户端留出执行时间。
+PRICE_QUEUE_TIMEOUT = 42
 PROGRESS_TIMEOUT = 240
 # 只确认当前 JS 环境可执行且已登录，不调用 cloudRequest，也不返回登录凭据。
 SESSION_PROBE = '''(function(){
@@ -555,13 +557,14 @@ class Worker:
 
     def query(self, template: str, payload: dict, *, on_ready=None):
         code = render_query(template, payload)
-        # 最多一次上下文重建，每个会话内最多两次只读请求。
+        # 报价已超时的会话直接进入一次恢复，避免在同一会话再空等约 20 秒。
+        price_query = template == 'prices.js'
         for generation in range(2):
             try:
                 self.phone.connect()
                 if self.script is None or self.phone.identity(self.identity['pid']) != self.identity:
                     self.recover()
-                for attempt in range(2):
+                for attempt in range(1 if price_query else 2):
                     self.phone.unfreeze(self.identity['pid'])
                     rpc(lambda: self.script.exports_sync.lifecycle('resume'))
                     result = rpc(lambda: self.script.exports_sync.query(code))
@@ -571,7 +574,8 @@ class Worker:
                         return result
                     if result.get('status') != 'timeout':
                         raise ValueError('source response unavailable')
-                    logging.warning('query timeout attempt=%d stage=%s', attempt + 1, result.get('stage', 'unknown'))
+                    logging.warning('query timeout attempt=%d stage=%s generation=%d price=%s',
+                                    attempt + 1, result.get('stage', 'unknown'), generation, price_query)
                 raise RuntimeError('query timeout')
             except ValueError:
                 raise
@@ -603,17 +607,37 @@ class Worker:
                 return {'versions': entries}
         raise SourceValidationError('too_many_versions')
 
+    def record_price_result(self, valid, generation):
+        """收到完整实价后才能恢复健康。连接切换前的结果不能覆盖新状态。"""
+        with self.health_guard:
+            if generation != getattr(self, '_transport_generation', None):
+                return
+            previous = self.health
+            if not previous.get('ok') and previous.get('reason') not in ('price', 'recovering'):
+                return
+            stamp = time.time()
+            if valid:
+                self.health = {**previous, 'ok': True, 'reason': 'ready', 'checked_at': stamp,
+                               'price_checked_at': stamp}
+            else:
+                self.health = {**previous, 'ok': False, 'reason': 'price', 'checked_at': stamp}
+
     def prices(self, ids, *, game_sub_key="ocg"):
         prices = []
+        generation = getattr(self, '_transport_generation', None)
         for offset in range(0, len(ids), 5):
             batch = ids[offset:offset+5]
             try:
                 result = self.query('prices.js', {'version_ids': batch, 'game_sub_key': game_sub_key})
-                if {p['id'] for p in result['prices']} != set(batch):
+                if len(result['prices']) != len(batch) or {p['id'] for p in result['prices']} != set(batch):
                     raise ValueError('version mismatch')
                 prices.extend(result['prices'])
             except Exception:
                 prices.extend({'id': i, 'error': True} for i in batch)
+        if ids and game_sub_key == 'ocg':
+            self.record_price_result(
+                all(not p.get('error') and 'min_price' in p and 'market_price' in p for p in prices),
+                generation)
         return {'prices': prices}
 
     def product_for_version(self, version_id):
@@ -865,7 +889,8 @@ def create_server(worker, token, port):
                     worker.lock.release()
                     self.respond(200, {'deferred': 'scan'})
                     return
-            elif not queue.acquire(background):
+            # 实时查价可以等当前手机恢复结束。后台与其他请求保持原有等待上限。
+            elif not queue.acquire(background, timeout=PRICE_QUEUE_TIMEOUT if self.path == '/v1/prices' else 10):
                 self.respond(503, {'error': 'busy'})
                 return
             try:
