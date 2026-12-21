@@ -12,7 +12,8 @@ Host jhs-server
     StrictHostKeyChecking yes
     UpdateHostKeys no
     ConnectTimeout 10
-    ServerAliveInterval 15
+    ConnectionAttempts 4
+    ServerAliveInterval 5
     ServerAliveCountMax 2
     TCPKeepAlive yes
     ExitOnForwardFailure yes

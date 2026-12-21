@@ -5,6 +5,19 @@ from pathlib import Path
 import pytest
 
 
+def test_phone_tunnel_fast_reconnect_preserves_forwarding_limits():
+    template = Path('scripts/jihuanshe_bridge/android/ssh_config.example')
+    values = [line.strip().split(None, 1) for line in template.read_text().splitlines()
+              if line.strip() and not line.lstrip().startswith('#')]
+    settings = dict(values)
+    assert int(settings['ServerAliveInterval']) * int(settings['ServerAliveCountMax']) <= 10
+    assert 2 <= int(settings['ConnectionAttempts']) <= 5
+    assert int(settings['ConnectTimeout']) == 10
+    assert settings['ExitOnForwardFailure'] == settings['StrictHostKeyChecking'] == 'yes'
+    assert [v for k, v in values if k == 'RemoteForward'] == [
+        '127.0.0.1:19245 127.0.0.1:2222', '127.0.0.1:19246 127.0.0.1:27042']
+
+
 def test_tunnel_generation_requires_expected_loopback_listener(monkeypatch):
     spec = importlib.util.spec_from_file_location('listener_phone', 'scripts/jihuanshe_bridge/phone.py')
     module = importlib.util.module_from_spec(spec)
