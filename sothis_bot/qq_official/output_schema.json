@@ -17,9 +17,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "只统一 MyCard 绑定，不把 OpenID 当作数字 QQ 号；管理员权限、群设置和订阅目标继续隔离。不同 OpenID 不按昵称或 MyCard 用户名猜测合并。",
@@ -47,12 +47,12 @@
           "key": "binding.business_body_96c257d5"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
-      "reason": "本次将曲线上传为官方素材并嵌入 Markdown；不能直接混用普通上传附件。平台拒绝时提示失败，不自动拆条。",
+      "reason": "本次将曲线上传为官方素材并嵌入 Markdown；不能直接混用普通上传附件。平台拒绝时只记录后台错误，不自动拆条或补发提示。",
       "pending_work": ""
     },
     "score": {
@@ -76,9 +76,9 @@
           "key": "binding.business_body_96c257d5"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "官方 OpenID 与原 QQ 数字身份不同，未核验的旧绑定不能自动继承。",
@@ -105,9 +105,9 @@
           "key": "binding.business_body_96c257d5"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "与历史一样使用官方图片素材，上传失败不拆分图文。",
@@ -128,9 +128,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "沿用原查询逻辑；官方群能否收到非 @ 消息取决于群主的消息范围设置。",
@@ -152,9 +152,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "群聊和私聊共用按钮接线；长文受消息长度及回复额度限制，按钮随最后一段发送。",
@@ -176,9 +176,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "复用已核验图片素材和官方按钮发送链路；普通文字保持原格式。按钮内携带准确卡密，无需重复提示识别问题。",
@@ -199,9 +199,9 @@
       "updated": "2026-12-12",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "只统一每日一卡的用户键，不改消息会话、权限或订阅目标；不同 OpenID 不按昵称或 MyCard 用户名猜测合并。",
@@ -222,9 +222,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "使用原图片服务；完整性检查避免发出缺卡图片。",
@@ -247,9 +247,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "按钮绑定本次查询者和会话，防止误操作其他用户或新查询；报价仍需编号区分同罕贵的不同版本。",
@@ -272,9 +272,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "两站商品版本并非一一对应；报价按钮只带卡名和所选罕贵度，随后按 Cardrush 商品选择，不使用集换社编号或原画异画映射。",
@@ -297,9 +297,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "官方入口使用分页消息；原网页别名和合并转发外观尚未完成对应接入。",
@@ -327,9 +327,9 @@
           "key": "binding.business_body_96c257d5"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "旧群/用户与 OpenID 不能猜测关联，群订阅还缺目标授权和投递验证。",
@@ -353,9 +353,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "主动消息受官方授权、额度和接收状态限制，接口成功不能保证客户端已显示。",
@@ -382,9 +382,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "管理身份独立授权；只能使用已归档卡组数据，不能把历史卡组当成本局确认卡组。",
@@ -405,9 +405,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "裁定正文由检索/模型生成；长结果受消息长度及被动回复额度限制。",
@@ -430,9 +430,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "沿用现有 PDF 表格容量并执行完整性检查；官方附件发送不等同于管理群文件库。",
@@ -458,9 +458,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "保持原管理权限和跨进程传输保护，避免超大文件占用服务。",
@@ -481,9 +481,9 @@
       "updated": "2026-11-18",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "按本次要求保留简洁前二十名文字列表；链接打开现有玩家详情页，不恢复旧版合并转发或内嵌卡组图片。",
@@ -528,9 +528,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "复用翻译客户端而不加载 OneBot 专用事件；译文来自翻译服务。",
@@ -557,9 +557,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "保持独立管理员与单一采集进程，并对输出日志脱敏。",
@@ -586,9 +586,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "后台总开关与官方接收者开关分离，任何一层拒绝都不能绕过。",
@@ -617,9 +617,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "发布目录受保护；服务器重启需要显式配置及确认流程。",
@@ -645,9 +645,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "官方身份与旧 QQ 身份不同，管理权限必须单独核验。",
@@ -675,9 +675,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "保持原管理员边界，提醒仍走官方消息通道。",
@@ -702,9 +702,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "保留管理员权限和跨入口文件大小保护；普通附件不是群文件库操作。",
@@ -729,9 +729,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "邀请入群不等于同意主动广播；必须单独确认目标及投递授权。",
@@ -756,9 +756,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "平台返回 OpenID，当前应用的群成员接口调用曾被拒绝；无法靠本地文案设置解决。",
@@ -780,9 +780,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "普通闲聊不作为指令处理；全量群消息由 QQ 群主设置控制。",
@@ -821,9 +821,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "网页只做近似渲染，QQ 实际解析和接口权限需要在客户端确认。",
@@ -844,9 +844,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "只允许编辑既有按钮的展示，避免改变按钮动作或权限；群按钮尚未接入。",
@@ -869,9 +869,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "旧项目只有命令注册，没有可迁移的业务处理器。",
@@ -892,9 +892,9 @@
       "updated": "2026-11-16",
       "related": [
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "附件导入流程尚未实现，也尚未完成实际收发验证。",
@@ -920,9 +920,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "原聊天模块及其官方群授权流程尚未迁移。",
@@ -947,9 +947,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "这是共享数据的破坏性操作，需受控维护和备份流程。",
@@ -976,9 +976,9 @@
           "feature": "operations"
         },
         {
-          "label": "查询失败、分页和媒体发送提示",
+          "label": "只读查询失败提示",
           "feature": "paging",
-          "key": "paging.request_failed"
+          "key": "paging.query_failed"
         }
       ],
       "reason": "按用户要求采用邀请入群即可使用，管理员权限单独管理。",
@@ -1967,7 +1967,7 @@
     },
     "paging.markdown_failed": {
       "feature": "paging",
-      "label": "Markdown 发送被拒绝（固定普通文字提示）",
+      "label": "（已停用）Markdown 发送被拒绝（固定普通文字提示）",
       "template": "消息发送失败。{recovery}",
       "fields": {
         "status": "安全 HTTP 状态码",
@@ -1989,7 +1989,7 @@
     },
     "paging.rejected": {
       "feature": "paging",
-      "label": "Markdown 拒绝后的说明",
+      "label": "（已停用）Markdown 拒绝后的说明",
       "format_note": "仅用于独立的“样式预览”试点命令，固定普通文字回退说明；正常效果查询不使用此回退。不能单独选择 Markdown，也不代表 Markdown 已验收。",
       "template": "格式发送失败，已改用普通文字。\n\n",
       "fields": {
@@ -5809,9 +5809,29 @@
       "mode": "text",
       "category": "error"
     },
+    "paging.query_timeout": {
+      "feature": "paging",
+      "label": "只读查询超时",
+      "template": "查询超时，请稍后重试。",
+      "fields": {},
+      "samples": {},
+      "fragment": false,
+      "mode": "text",
+      "category": "error"
+    },
+    "paging.query_failed": {
+      "feature": "paging",
+      "label": "只读查询失败",
+      "template": "查询失败，请稍后重试。",
+      "fields": {},
+      "samples": {},
+      "fragment": false,
+      "mode": "text",
+      "category": "error"
+    },
     "paging.request_failed": {
       "feature": "paging",
-      "label": "查询或发送未完成",
+      "label": "（已停用）查询或发送未完成",
       "template": "查询或发送未完成，请稍后重试。部分内容可能已送达。",
       "fields": {},
       "samples": {},
@@ -6057,7 +6077,7 @@
     },
     "paging.markdown_image_failed": {
       "feature": "paging",
-      "label": "Markdown 图文发送失败",
+      "label": "（已停用）Markdown 图文发送失败",
       "template": "图文未能完成发送：{reason}。",
       "fields": {
         "reason": "不含平台原始响应的安全失败原因"
@@ -6111,7 +6131,7 @@
     },
     "art.send_failed": {
       "feature": "art",
-      "label": "整组卡图发送中断",
+      "label": "（已停用）整组卡图发送中断",
       "template": "卡图发送未完成，请回复“继续”接收剩余卡图；若上一张实际已收到，重试可能重复。",
       "fields": {},
       "samples": {},

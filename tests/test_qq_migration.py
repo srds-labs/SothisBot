@@ -199,8 +199,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         client.send_to_c2c.side_effect = ActionFailed(Response(429, content='{"code":429}'))
         source = event()
         delivery = ResultDelivery(ReplyPager())
-        with self.assertRaises(ActionFailed):
-            await delivery.send(client, source, Result('hello'))
+        await delivery.send(client, source, Result('hello'))
         self.assertEqual(client.send_to_c2c.call_count, 1)
         self.assertTrue(delivery.has_pending(client, source))
 
@@ -246,8 +245,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         client, source = bot(), event()
         client.send_to_c2c.side_effect = TimeoutError('private payload')
         delivery = ResultDelivery(ReplyPager())
-        with self.assertRaises(TimeoutError):
-            await delivery.send(client, source, Result(file=b'PDF', filename='deck.pdf'))
+        await delivery.send(client, source, Result(file=b'PDF', filename='deck.pdf'))
         self.assertEqual(client.send_to_c2c.call_count, 1)
         self.assertTrue(delivery.has_pending(client, source))
         self.assertEqual(client.send_to_c2c.call_args.kwargs['msg_id'], source.id)

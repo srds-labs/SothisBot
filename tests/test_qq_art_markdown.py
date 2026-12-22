@@ -108,15 +108,15 @@ def test_missing_source_is_shown_in_place_without_hiding_other_images():
 
 
 @pytest.mark.parametrize('failure',['upload','message'])
-def test_platform_failure_never_splits_or_sends_partial_gallery(failure):
+def test_platform_failure_never_splits_or_sends_partial_gallery(failure, capsys):
     async def run():
         client = gallery_transport(reject_upload=failure=='upload', reject_message=failure=='message')
         await query(client)
         payloads = [c.args[0].json for c in client._request.call_args_list if c.args[0].url.path.endswith('/messages')]
-        assert [p['msg_type'] for p in payloads] == ([0] if failure=='upload' else [2,0])
-        assert '图文未能完成发送' in payloads[-1]['content']
-        assert 'secret' not in payloads[-1]['content']
+        assert [p['msg_type'] for p in payloads] == ([] if failure=='upload' else [2])
     asyncio.run(run())
+    diagnostics = capsys.readouterr().out
+    assert 'markdown_image_failed' in diagnostics and 'secret' not in diagnostics
 
 
 def test_gallery_copy_can_move_images_but_cannot_hide_them():

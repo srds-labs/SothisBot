@@ -149,7 +149,7 @@ def test_names_are_not_silently_shortened_and_failed_buttons_are_unusable():
         incoming = source('group')
         assert await chooser.handle(controller.wrap(NamedFileBot(client), incoming), incoming, '效果', '别名')
         assert not controller.actions
-        assert messages(client)[-1].json['content'] == '选择按钮发送未成功，请重新查询。'
+        assert len(messages(client)) == 1  # only the rejected keyboard attempt
     asyncio.run(run())
 
 

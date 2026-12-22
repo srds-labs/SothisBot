@@ -191,8 +191,8 @@ class CardActions:
                 await self.images(info, offset, bot, event, pager)
         except AmbiguousCardName as exc:
             await pager.send(bot, event, str(exc))
-        except (TimeoutError, OSError, ValueError):
-            report('card_query_failed')
+        except (TimeoutError, OSError, ValueError) as exc:
+            report('card_query_failed', exc)
             await pager.send(bot, event, present('art.card_actions_5', {}))
         except Exception as exc:
             report('card_reply_failed', exc)
@@ -226,9 +226,10 @@ class CardActions:
             if pager.capacity(event, key[1]) < 2:
                 return
             payload = MessageSegment.file_image(data) if data and len(data) <= 8 * 1024 * 1024 else present('art.failed',{'index':offset+1})
-            await bot.send(event, payload)
+            from .media import send_formatted
+            if not await send_formatted(bot, event, payload, pager):
+                return
             if pager.capacity(event, key[1]):
-                from .media import send_formatted
                 await send_formatted(bot, event, image_navigation(info, event.get_user_id(), offset, len(ids),
                     prices=self.price_backend is not None), pager, can_continue=False)
 
@@ -282,8 +283,6 @@ class CardActions:
             await self.result_delivery.send(bot, event, Result(media=tuple(parts)), combine_last_caption=bool(suffix))
         except Exception as exc:
             report('card_reply_failed', exc)
-            if pager.capacity(event, key[1]):
-                await bot.send(event, str(present('art.send_failed', plain=True)))
 
 async def existing_art_loader(card_id):
     from sothis_bot.services.card_art import get_image_by_id, normalize_card_art

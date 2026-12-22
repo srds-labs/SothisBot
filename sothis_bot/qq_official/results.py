@@ -61,8 +61,9 @@ class ResultDelivery:
             try:
                 segment = getattr(MessageSegment, 'file_' + media.kind)(media.data, file_name=media.name or None)
                 await asyncio.wait_for(bot.send(event, segment), timeout=VOICE_SEND_TIMEOUT if media.kind == 'audio' else VIDEO_SEND_TIMEOUT)
-            except Exception:
-                pass
+            except Exception as exc:
+                from .preview import report
+                report('download_send_failed', exc)
             return
 
     async def send(self, bot, event, result=None, *, markdown_images=False, combine_last_caption=False):
@@ -135,10 +136,17 @@ class ResultDelivery:
                 if capacity == 0:
                     return
                 if capacity == 1 and len(pending.parts) > 1:
-                    await bot.send(event, present('paging.results_23325cb3', {}))
+                    from .media import send_formatted
+                    await send_formatted(bot, event, present('paging.results_23325cb3', {}), self.pager)
                     return
                 from .media import send_formatted
-                if not await asyncio.wait_for(send_formatted(bot, event, pending.parts[0], self.pager), timeout=90):
+                try:
+                    sent = await asyncio.wait_for(send_formatted(bot, event, pending.parts[0], self.pager), timeout=90)
+                except TimeoutError as exc:
+                    from .preview import report
+                    report('result_send_timeout', exc)
+                    return
+                if not sent:
                     return
                 part = pending.parts.pop(0)
                 pending.size = max(0, pending.size - payload_size(part))

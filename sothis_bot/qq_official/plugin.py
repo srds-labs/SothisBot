@@ -1,19 +1,19 @@
 """事件绑定的查询与媒体回复；不启动旧入口后台采集，也不继承旧管理权限。"""
 from .output_templates import present
-from nonebot import logger, on_message, on_notice
+from nonebot import on_message, on_notice
 from nonebot.adapters.qq import Bot
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreateEvent, GroupMessageCreateEvent, MessageEvent
 from nonebot.rule import Rule
 
 from .commands import parse_command, reply_for, is_group_request, is_download_request
 from .delivery import ReplyPager
-from .preview import handle_preview
+from .preview import handle_preview, report
 from .card_actions import CardActions
 from .callbacks import CallbackController
 from .editor_preview import PreviewSession
 from nonebot.adapters.qq.event import InteractionCreateEvent
 from .events import request_from_event, EventGate
-from .business import Queries
+from .business import Queries, HISTORY
 from .results import ResultDelivery
 from .delivery import context
 from .media import NamedFileBot
@@ -28,7 +28,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
         catalog = CardCatalog(config.catalog_path)
     queries = queries or Queries(catalog, image_loader=image_loader)
     results = ResultDelivery(pager)
-    from .alias_choices import AliasChoices
+    from .alias_choices import AliasChoices, COMMANDS as alias_commands
     choices = AliasChoices(catalog)
     from .price_history import HistoryButtons
     history_buttons = HistoryButtons(queries.price_reports, results)
@@ -87,15 +87,16 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
             return
         if request.session in inflight:
             if not is_download_request(request):
-                await bot.send(event, present('paging.plugin_e278b7fd', {}))
+                from .media import send_formatted
+                await send_formatted(bot, event, present('paging.plugin_e278b7fd', {}), pager)
             return
         inflight.add(request.session)
         try:
             if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
                 return
             await dispatch(bot, event, request)
-        except Exception:
-            logger.warning('Official QQ request did not complete; no automatic retry')
+        except Exception as exc:
+            report('request_dispatch_failed', exc)
         finally:
             inflight.discard(request.session)
 
@@ -109,8 +110,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
                 timeout = AUDIO_TIMEOUT if command == 'bm' else VIDEO_TIMEOUT
                 result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=timeout)
                 await results.send_download(bot, event, result)
-            except Exception:
-                logger.warning('Official QQ download did not complete; no reply or retry')
+            except Exception as exc:
+                report('download_request_failed', exc)
             return
         if command == "继续" and not argument and results.has_pending(bot, event):
             await results.send(bot, event)
@@ -124,6 +125,19 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
             from .help import send_help
             await send_help(bot, event)
             return
+        async def query_failure(exc, *, selection=False):
+            report('selection_query_failed' if selection else 'business_query_failed', exc)
+            # 仅明确的只读查询提示重试；不能诱导重复提交写操作。
+            if command in {'添加别名', '删除别名', '绑定', '订阅', '退订', '开启通知', '关闭通知'}:
+                await pager.send(bot, event, present('operations.backend_failed'))
+            elif (selection or command in alias_commands or HISTORY.fullmatch(text.strip().removeprefix('/'))
+                    or command in {'前排卡组信息', '查询别名', '别名查询', '别名', '查询绑定', '绑定查询',
+                                   '订阅状态', '通知状态', '每日一卡', '随机一卡', '首胜查询', '首赢查询',
+                                   '胜率查询', '胜率统计', '裁定查询', '生成卡组图片', '卡组图片', '卡组',
+                                   '卡组PDF', '卡价日报', '卡价曲线', '历史卡价', '卡价历史', '翻译'}):
+                await pager.send(bot, event, present('paging.query_timeout' if isinstance(exc, TimeoutError)
+                                                      else 'paging.query_failed'))
+
         try:
             if await history_buttons.handle(bot, event, request, command, argument):
                 if price_backend is not None:
@@ -131,8 +145,17 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
                 return
             if await choices.handle(bot, event, command, argument):
                 return
+        except Exception as exc:
+            await query_failure(exc, selection=command in alias_commands or command in {'候选页', '曲线页', '卡价曲线图'})
+            return
+        try:
             result = await asyncio.wait_for(queries.handle(request, command, argument), timeout=120)
-            if result is not None:
+        except Exception as exc:
+            await query_failure(exc)
+            return
+        if result is not None:
+            # 业务已经返回：生成、发送或确认结果失败均不再发送通用报错。
+            try:
                 cancel_price = getattr(price_backend, 'cancel', None)
                 if callable(cancel_price):
                     cancel_price(context(bot, event))
@@ -147,9 +170,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
                     return
                 await results.send(bot, event, result,
                                    markdown_images=command in {'每日一卡', '随机一卡'})
-                return
-        except Exception:
-            await pager.send(bot, event, present('paging.request_failed'))
+            except Exception as exc:
+                report('result_delivery_failed', exc)
             return
         if command == "输出预览" and not argument:
             await editor.open(bot, event)
@@ -169,8 +191,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
             # Do not fall back to unsolicited delivery if a reply is rejected.
             try:
                 await pager.send(bot, event, response)
-            except Exception:
-                logger.warning("Official QQ reply failed; no automatic retry")
+            except Exception as exc:
+                report('reply_delivery_failed', exc)
 
     from .alias_undo import undo_handler
     callbacks = CallbackController(config, process, undo_handler=undo_handler(catalog))

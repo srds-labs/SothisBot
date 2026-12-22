@@ -11,6 +11,16 @@ def report(result, exc=None):
     payload = {'result': result}
     if exc is not None:
         payload['errors'] = exception_metadata(exc)
+        # 只记录项目源码的位置，不输出异常字符串、请求内容、局部变量或签名 URL。
+        frames = []
+        trace = exc.__traceback__
+        while trace is not None:
+            module = trace.tb_frame.f_globals.get('__name__', '')
+            if module.startswith('sothis_bot.'):
+                frames.append(f'{module}:{trace.tb_lineno}')
+            trace = trace.tb_next
+        if frames:
+            payload['source'] = frames[-6:]
     print('SOTHIS_QQ_PREVIEW ' + json.dumps(payload, ensure_ascii=True, sort_keys=True), flush=True)
 
 def build_preview(info, user_id):

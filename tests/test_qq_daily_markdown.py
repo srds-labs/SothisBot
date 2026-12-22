@@ -81,7 +81,7 @@ asyncio.run(run())
 
 
 @pytest.mark.parametrize('failure', ['upload', 'rejected', 'timeout'])
-def test_failed_draw_keeps_markdown_for_explicit_continue(failure):
+def test_failed_draw_keeps_markdown_for_explicit_continue(failure, capsys):
     async def run():
         from nonebot.adapters.qq.exception import ActionFailed
         from nonebot.drivers import Response
@@ -102,9 +102,7 @@ def test_failed_draw_keeps_markdown_for_explicit_continue(failure):
         await delivery.send(wrapper, source, Result(images=(picture(),)), markdown_images=True)
         messages = [c.args[0].json for c in client._request.call_args_list
                     if c.args[0].url.path.endswith('/messages')]
-        assert [p['msg_type'] for p in messages] == ([0] if failure == 'upload' else [2, 0])
-        assert '图文未能完成发送' in messages[-1]['content']
-        assert 'private-detail' not in messages[-1]['content']
+        assert [p['msg_type'] for p in messages] == ([] if failure == 'upload' else [2])
         assert delivery.has_pending(wrapper, source)
         client._request.side_effect = original
         source.id = 'continue'
@@ -114,3 +112,5 @@ def test_failed_draw_keeps_markdown_for_explicit_continue(failure):
         assert messages[-1]['msg_type'] == 2 and messages[-1]['msg_id'] == 'continue'
         assert not delivery.has_pending(wrapper, source)
     asyncio.run(run())
+    diagnostics = capsys.readouterr().out
+    assert 'markdown_image_failed' in diagnostics and 'private-detail' not in diagnostics

@@ -2,8 +2,7 @@
 from pathlib import PurePath
 
 from nonebot.adapters.qq import Bot, Message, MessageSegment
-from .output_templates import Output, present
-from nonebot.adapters.qq.exception import ActionFailed
+from .output_templates import Output
 
 
 def output_message(message):
@@ -14,36 +13,19 @@ def output_message(message):
 
 
 async def send_formatted(bot, event, message, pager, *, can_continue=True):
-    """明确拒绝 Markdown 时只报告失败，保留待发内容和原格式。"""
+    """发送异常只进后台诊断；保留未确认的待发内容，不额外回复。"""
     from .markdown_image import MarkdownImage, MarkdownGallery, ImageDeliveryError
+    from .preview import report
     try:
         if isinstance(message, (MarkdownImage, MarkdownGallery)):
             await message.send(bot, event)
         else:
             await bot.send(event, message)
     except ImageDeliveryError as exc:
-        from .preview import report
         report('markdown_image_failed', exc)
-        from .delivery import context
-        key = context(bot, event)
-        if key and pager.capacity(event, key[1]):
-            await bot.send(event, str(present('paging.markdown_image_failed',
-                {'reason': str(exc)}, plain=True)))
         return False
-    except ActionFailed as exc:
-        from .preview import report
-        report('markdown_message_failed', exc)
-        markdown = (isinstance(message, Output) and message.mode == 'markdown') or (isinstance(message, Message) and bool(message['markdown']))
-        if not (markdown and exc.status_code in {400, 403}):
-            raise
-        from .delivery import context
-        key = context(bot, event)
-        if key and pager.capacity(event, key[1]):
-            code = exc.code if type(exc.code) is int and 0 <= exc.code <= 99999999 else '未知'
-            # 错误说明本身固定普通文字，避免再次请求刚被拒绝的格式。
-            await bot.send(event, str(present('paging.markdown_failed',
-                {'status': exc.status_code, 'code': code,
-                 'recovery': '请调整文案后重新查询，或回复“继续”按原格式重试。' if can_continue else '请调整文案后重新查询。'}, plain=True)))
+    except Exception as exc:
+        report('reply_send_failed', exc)
         return False
     return True
 

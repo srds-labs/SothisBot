@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import time
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupMessageCreateEvent
-from nonebot.adapters.qq.exception import ActionFailed
 TEXT_CHARS = 1500
 CONTINUE_HINT = '\n（内容未完，回复“继续”接收后续内容。）'
 PENDING_SECONDS = 600
@@ -90,28 +89,16 @@ class ReplyPager:
                     self.pending.popitem(last=False)
             state = self.pending.get(key)
             if state is None:
-                await bot.send(event, present('paging.delivery_1', {}))
+                from .media import send_formatted
+                await send_formatted(bot, event, present('paging.delivery_1', {}), self)
                 return
-            if preview is not None and not allow_text_fallback:
+            if preview is not None:
                 from .media import send_formatted
                 if not await send_formatted(bot, event, preview, self):
                     return
                 self.pending.pop(key, None)
                 if report: report('rich_api_accepted', None)
                 return
-            if preview is not None:
-                try:
-                    await bot.send(event, preview)
-                except Exception as exc:
-                    report('rich_failed', exc)
-                    if not isinstance(exc, ActionFailed) or exc.status_code not in {400, 403}:
-                        raise
-                    code = exc.code if type(exc.code) is int and 0 <= exc.code <= 99999999 else '未知'
-                    state.text = str(present('paging.rejected',{'status':exc.status_code,'code':code})) + str(state.text)
-                else:
-                    self.pending.pop(key, None)
-                    report('rich_api_accepted', None)
-                    return
             hint=str(present('paging.continue'))[:400]
             slots = self.capacity(event, kind)
             for index in range(slots):

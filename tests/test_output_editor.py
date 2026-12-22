@@ -287,9 +287,7 @@ def test_effect_markdown_rejection_never_switches_template_or_format(setup, kind
         await CardActions(Mock(search=Mock(return_value=INFO)), image_loader=AsyncMock()).handle(
             '效果', '卡名', config, wrapped, event(kind), pager)
         payloads = [call.args[0].json for call in client._request.call_args_list]
-        assert len(payloads) == 2 and payloads[0]['markdown']['content'].startswith('# 同一份')
-        assert payloads[1]['msg_type'] == 0 and '消息发送失败' in payloads[1]['content']
-        assert INFO['text']['desc'] not in payloads[1]['content']
+        assert len(payloads) == 1 and payloads[0]['markdown']['content'].startswith('# 同一份')
         assert bool(payloads[0].get('keyboard'))
         source = event(kind); source.id = 'manual-continue'
         await pager.send(wrapped, source)
@@ -337,10 +335,8 @@ def test_markdown_rejection_reports_failure_and_keeps_original_format(delivery_t
                   if delivery_type == 'front_list' else Output('# 原文\n**完整正文**', 'synthetic', 'markdown'))
         await delivery.send(wrapped, event(), output if delivery_type == 'pager' else Result(output))
         payloads = [call.args[0].json for call in client._request.call_args_list]
-        assert [p['msg_type'] for p in payloads] == [2, 0]
+        assert [p['msg_type'] for p in payloads] == [2]
         assert payloads[0]['markdown']['content'] == output
-        assert '304003' not in payloads[1]['content'] and '消息发送失败' in payloads[1]['content']
-        assert 'secret-payload' not in payloads[1]['content'] and '**完整正文**' not in payloads[1]['content']
         assert delivery.pending
         source = event(); source.id = 'new-event'
         await delivery.send(wrapped, source)

@@ -89,10 +89,14 @@ class HistoryButtons:
             if target.kind == 'search':
                 result = await self.reports.select(request, target.name, target.items[0],
                     exact_rarity=True)
+            else:
+                result = await self.reports.draw(target.items[0])
+            try:
                 if isinstance(result, HistoryChoices) and result.text.mode == 'markdown':
                     await self.offer(bot, event, result.candidates, prompt=result.text)
                 else:
                     await self.results.send(bot, event, result)
-            else:
-                await self.results.send(bot, event, await self.reports.draw(target.items[0]))
+            except Exception as exc:
+                from .preview import report
+                report('history_delivery_failed', exc)
         return True

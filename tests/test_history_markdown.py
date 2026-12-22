@@ -246,10 +246,7 @@ def test_rejected_combined_message_stays_pending_without_split_or_plain_downgrad
         await delivery.send(NamedFileBot(client), event(), Result(
             Output('# 历史', 'history.mycard_reports_body_2fe0148e', 'markdown'), (picture(),)))
         messages = [c.args[0].json for c in client._request.call_args_list if c.args[0].url.path.endswith('/messages')]
-        assert [m['msg_type'] for m in messages] == [2, 0]
-        assert '图文未能完成发送' in messages[1]['content']
-        assert '40034141' not in messages[1]['content'] and 'sensitive-error' not in messages[1]['content']
-        assert '平台拒绝' in messages[1]['content']
+        assert [m['msg_type'] for m in messages] == [2]
         assert delivery.pending
         source = event(); source.id = 'continue'
         await delivery.send(NamedFileBot(client), source)
@@ -278,8 +275,7 @@ def test_upload_failure_does_not_send_partial_history(problem):
         await delivery.send(NamedFileBot(client), event(), Result(
             Output('# 历史', 'history.mycard_reports_body_2fe0148e', 'markdown'), (picture(),)))
         messages = [c.args[0].json for c in client._request.call_args_list if c.args[0].url.path.endswith('/messages')]
-        assert len(messages) == 1 and messages[0]['msg_type'] == 0
-        assert '图文未能完成发送' in messages[0]['content'] and delivery.pending
+        assert not messages and delivery.pending
         if problem == 'unsupported-url':
             client.adapter.request.assert_not_called()
     asyncio.run(run())
@@ -309,6 +305,5 @@ def test_ambiguous_send_retains_material_and_does_not_retry_automatically():
         calls = [c.args[0] for c in client._request.call_args_list]
         assert sum(r.json.get('msg_type') == 2 for r in calls if isinstance(r.json, dict)) == 1
         assert not any(r.method == 'DELETE' for r in calls)
-        assert '发送结果未确认' in calls[-1].json['content']
-        assert 'sensitive-url' not in calls[-1].json['content'] and delivery.pending
+        assert len([r for r in calls if r.url.path.endswith('/messages')]) == 1 and delivery.pending
     asyncio.run(run())

@@ -98,7 +98,7 @@ def test_failed_image_keeps_its_position_and_duplicate_event_does_not_resend():
     asyncio.run(run())
 
 
-def test_send_failure_reports_pending_without_automatic_retry():
+def test_send_failure_keeps_pending_without_automatic_retry(capsys):
     async def run():
         value, source = client(), event()
         original = value._request.return_value
@@ -109,13 +109,14 @@ def test_send_failure_reports_pending_without_automatic_retry():
                              image_loader=AsyncMock(return_value=b'image'), result_delivery=delivery)
         await action.handle('卡图', '卡名', CONFIG, value, source, pager)
         assert value.post_c2c_files.await_count == 1
-        assert '卡图发送未完成' in value._request.call_args.args[0].json['content']
+        assert value._request.await_count == 1
         assert delivery.has_pending(value, source)
         following = event(); following.id = 'continue'
         await delivery.send(value, following)
         assert value.post_c2c_files.await_count == 3
         assert not delivery.has_pending(value, following)
     asyncio.run(run())
+    assert 'reply_send_failed' in capsys.readouterr().out
 
 
 def test_plugin_continue_uses_same_image_queue(tmp_path):
