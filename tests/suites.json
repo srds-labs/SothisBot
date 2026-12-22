@@ -25,7 +25,8 @@
       "tests/test_quiet_feedback.py",
       "tests/test_shared_binding.py",
       "tests/test_shared_card_buttons.py",
-      "tests/test_usage_stats.py"
+      "tests/test_usage_stats.py",
+      "tests/test_qq_screenshot_quote.py"
     ],
     "cards": [
       "tests/test_alias_inline_hint.py",
@@ -120,7 +121,8 @@
       "tests/test_price_history_buttons.py",
       "tests/test_price_markdown.py",
       "tests/test_price_simplified.py",
-      "tests/test_qq_bm_command.py"
+      "tests/test_qq_bm_command.py",
+      "tests/test_price_screenshot_capture.py"
     ],
     "media": [
       "tests/test_download_silent.py",

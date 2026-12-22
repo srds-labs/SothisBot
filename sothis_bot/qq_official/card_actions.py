@@ -108,6 +108,11 @@ class CardActions:
         self.price_history = price_history
 
     async def send_price(self, bot, event, response, pager):
+        from .screenshot_quote import ScreenshotQuote
+        if isinstance(response, ScreenshotQuote):
+            await pager.send(bot, event, response,
+                             preview=Message(MessageSegment.file_image(response.png)))
+            return
         keyboard = self.price_history.quote_keyboard(bot, event, response) if self.price_history else None
         await pager.send(bot, event, response, keyboard=keyboard)
 
@@ -186,7 +191,7 @@ class CardActions:
                                 [(name, f'罕贵选择 {generation} {index}') for index, name in enumerate(rarities, 1)],
                                 prompt=str(response))
                     else:
-                        await pager.send(bot, event, response)
+                        await self.send_price(bot, event, response, pager)
             else:
                 await self.images(info, offset, bot, event, pager)
         except AmbiguousCardName as exc:
