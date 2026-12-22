@@ -29,6 +29,8 @@ class HealthNotifications:
     async def observe(self, health, send, *, now=None):
         """投递成功才确认通知；失败会在下轮重试。"""
         now = time.time() if now is None else now
+        if health and health.get('mode') == 'on_demand' and health.get('reason') != 'request_paused':
+            return  # 空闲不做实价探测，也不把未验证的连接宣称为健康。
         state = dict(self.state)
         if state.get('alerted'):
             state.setdefault('last_alert_at', now)
@@ -60,6 +62,8 @@ class HealthNotifications:
                     detail = '后台检查长时间没有完成。'
                 elif health.get('ok') is True and not fresh(health.get('price_checked_at'), now, PRICE_MAX_AGE):
                     detail = '实际查价验证已过期。'
+                elif health.get('reason') == 'request_paused':
+                    detail = '一次查价失败，后续请求已暂停，需要人工检查后恢复。'
                 elif health.get('reason') == 'price':
                     detail = '小程序会话可用，但实际查价失败。'
                 elif health.get('reason') == 'runtime_unsupported':

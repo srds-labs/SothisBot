@@ -170,6 +170,7 @@ def collect_market(version, first, read, waiting, progress):
 class Worker:
     def __init__(self):
         self.phone = Phone()
+        self.on_demand = os.getenv('JHS_ON_DEMAND', '0') == '1'
         self.directory = Path(os.environ['JHS_STATE_DIR'])
         self.directory.mkdir(parents=True, exist_ok=True)
         self.state_file = self.directory / 'phone-session.json'
@@ -466,7 +467,9 @@ class Worker:
                 self.lock.release()
 
     def update_health(self, session_ready):
-        """复用会话检查；每分钟及恢复后查一个版本，不写入卡价数据库。"""
+        """复用会话检查；按需模式不主动查价。"""
+        if (getattr(self, 'on_demand', False) is True):
+            return
         if session_ready is None or not self.lock.acquire(blocking=False):
             return
         if self.scan_recent():
@@ -526,6 +529,10 @@ class Worker:
                 return True
 
     def maintain_session(self, stop_event):
+        if (getattr(self, 'on_demand', False) is True):
+            while not stop_event.wait(10):
+                self.maintenance_progress = time.monotonic()
+            return
         delay = SESSION_CHECK_INTERVAL
         logging.info('background session checks enabled interval_seconds=%d', delay)
         while not self.wait_for_check(stop_event, delay):
@@ -556,15 +563,42 @@ class Worker:
                      or 0 <= now - self.operation_started < PROGRESS_TIMEOUT))
 
     def query(self, template: str, payload: dict, *, on_ready=None):
+        if not (getattr(self, 'on_demand', False) is True):
+            return self.execute_query(template, payload, on_ready=on_ready)
+        pause = self.directory / 'request-paused'
+        if pause.exists():
+            raise RuntimeError('manual review required')
+        budget = self.directory / 'request-budget.json'
+        day = time.strftime('%Y-%m-%d', time.gmtime())
+        usage = json.loads(budget.read_text()) if budget.exists() else {}
+        count = usage.get('count', 0) if usage.get('day') == day else 0
+        if count >= 30:
+            raise RuntimeError('daily request budget exhausted')
+        temporary = budget.with_suffix('.tmp')
+        temporary.write_text(json.dumps({'day': day, 'count': count + 1}))
+        temporary.replace(budget)
+        try:
+            result = self.execute_query(template, payload)
+            if result.get('status') != 'done' or any(
+                    p.get('error') for p in result.get('prices', [])):
+                raise RuntimeError('source response unavailable')
+            return on_ready(result) if on_ready is not None else result
+        except Exception:
+            pause.write_text('manual review required\n')
+            self.health = {**self.health, 'ok': False, 'reason': 'request_paused',
+                           'checked_at': time.time()}
+            raise
+
+    def execute_query(self, template: str, payload: dict, *, on_ready=None):
         code = render_query(template, payload)
         # 报价已超时的会话直接进入一次恢复，避免在同一会话再空等约 20 秒。
         price_query = template == 'prices.js'
-        for generation in range(2):
+        for generation in range(1 if (getattr(self, 'on_demand', False) is True) else 2):
             try:
                 self.phone.connect()
                 if self.script is None or self.phone.identity(self.identity['pid']) != self.identity:
                     self.recover()
-                for attempt in range(1 if price_query else 2):
+                for attempt in range(1 if price_query or (getattr(self, 'on_demand', False) is True) else 2):
                     self.phone.unfreeze(self.identity['pid'])
                     rpc(lambda: self.script.exports_sync.lifecycle('resume'))
                     result = rpc(lambda: self.script.exports_sync.query(code))
@@ -613,7 +647,7 @@ class Worker:
             if generation != getattr(self, '_transport_generation', None):
                 return
             previous = self.health
-            if not previous.get('ok') and previous.get('reason') not in ('price', 'recovering'):
+            if not (getattr(self, 'on_demand', False) is True) and not previous.get('ok') and previous.get('reason') not in ('price', 'recovering'):
                 return
             stamp = time.time()
             if valid:
@@ -776,7 +810,12 @@ def create_server(worker, token, port):
                 self.respond(401, {'error': 'unauthorized'})
             elif self.path == '/v1/health':
                 # 读取快照，不争用手机锁，也不触发查价或恢复。
-                self.respond(200, dict(worker.health))
+                health = dict(worker.health)
+                if getattr(worker, 'on_demand', False) is True:
+                    health['mode'] = 'on_demand'
+                    if (worker.directory / 'request-paused').exists():
+                        health.update(ok=False, reason='request_paused', checked_at=time.time())
+                self.respond(200, health)
             else:
                 self.respond(404, {'error': 'not_found'})
 
@@ -802,6 +841,11 @@ def create_server(worker, token, port):
                 if partition not in ('ocg', 'sc'):
                     raise ValueError('invalid game partition')
                 options = {'game_sub_key': partition} if partition != 'ocg' else {}
+                if (getattr(worker, 'on_demand', False) is True) and (
+                        background or idle_probe or self.path not in {
+                            '/v1/versions', '/v1/card-versions', '/v1/prices'}):
+                    self.respond(503, {'error': 'on_demand_only'})
+                    return
                 if self.path == '/v1/versions':
                     name = payload['name_jp']
                     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 160:
@@ -934,8 +978,9 @@ def main():
             notify_systemd('READY=1')
             watchdog.start()
             logging.info('bridge preparing phone context')
-            worker.warmup()
-            worker.update_health(worker.check_session())
+            if not (getattr(worker, 'on_demand', False) is True):
+                worker.warmup()
+                worker.update_health(worker.check_session())
             worker.maintenance_progress = time.monotonic()
             maintenance.start()
             logging.info('bridge accepting requests on loopback')

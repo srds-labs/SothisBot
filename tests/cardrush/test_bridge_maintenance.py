@@ -11,6 +11,41 @@ from unittest.mock import Mock
 import pytest
 
 
+def test_on_demand_failure_persists_and_blocks_next_request(module, tmp_path):
+    service = module.Worker.__new__(module.Worker)
+    service.on_demand, service.directory, service.health = True, tmp_path, {}
+    service.execute_query = Mock(return_value={'status': 'done', 'prices': [{'id': 1, 'error': True}]})
+    with pytest.raises(RuntimeError):
+        service.query('prices.js', {})
+    assert (tmp_path / 'request-paused').is_file()
+    with pytest.raises(RuntimeError, match='manual review'):
+        service.query('prices.js', {})
+    assert service.execute_query.call_count == 1
+
+
+def test_on_demand_budget_survives_restart(module, tmp_path):
+    (tmp_path / 'request-budget.json').write_text(json.dumps({
+        'day': module.time.strftime('%Y-%m-%d', module.time.gmtime()), 'count': 30}))
+    service = module.Worker.__new__(module.Worker)
+    service.on_demand, service.directory = True, tmp_path
+    service.execute_query = Mock()
+    with pytest.raises(RuntimeError, match='budget'):
+        service.query('prices.js', {})
+    service.execute_query.assert_not_called()
+
+
+def test_on_demand_idle_does_not_touch_phone(module):
+    service = module.Worker.__new__(module.Worker)
+    service.on_demand = True
+    service.check_session, service.prices = Mock(), Mock()
+    stop = Mock()
+    stop.wait.side_effect = [False, True]
+    service.maintain_session(stop)
+    service.update_health(True)
+    service.check_session.assert_not_called()
+    service.prices.assert_not_called()
+
+
 @pytest.fixture
 def module(monkeypatch):
     monkeypatch.setitem(sys.modules, 'frida', SimpleNamespace())

@@ -11,6 +11,19 @@ import pytest
 from sothis_bot.features.card_prices.monitoring import HealthNotifications
 
 
+def test_on_demand_idle_is_quiet_but_request_pause_alerts(tmp_path):
+    async def run():
+        monitor = HealthNotifications(tmp_path / 'state.json')
+        send = AsyncMock()
+        await monitor.observe({'mode': 'on_demand', 'ok': None}, send, now=1000)
+        send.assert_not_called()
+        health = {'mode': 'on_demand', 'ok': False, 'reason': 'request_paused', 'checked_at': 1000}
+        await monitor.observe(health, send, now=1001)
+        await monitor.observe(health, send, now=1002)
+        assert '后续请求已暂停' in send.call_args.args[0]
+    asyncio.run(run())
+
+
 def healthy(name='8.0.79', code='3182', checked_at=1000):
     return dict(ok=True, checked_at=checked_at, price_checked_at=checked_at,
                 version=dict(name=name, code=code, updated='2026-10-16 20:35:29'))

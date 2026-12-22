@@ -26,6 +26,26 @@ def bridge(monkeypatch):
     return module
 
 
+def test_on_demand_rejects_scans_and_idle_probes(bridge):
+    worker = SimpleNamespace(on_demand=True, lock=threading.Lock())
+    server = bridge.create_server(worker, 'synthetic-test-token', 0)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        with httpx.Client(base_url=f'http://127.0.0.1:{server.server_port}',
+                          headers={'Authorization': 'Bearer synthetic-test-token'}) as client:
+            for path, body in [('/v1/prices', {'idle_probe': True, 'version_ids': [1]}),
+                               ('/v1/listings', {}), ('/v1/listing-details', {}),
+                               ('/v1/products', {})]:
+                response = client.post(path, json=body)
+                assert response.status_code == 503
+                assert response.json() == {'error': 'on_demand_only'}
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
 def test_bridge_limits_requests_and_preserves_safe_errors(bridge):
     module = bridge
     calls = []
