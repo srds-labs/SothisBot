@@ -66,6 +66,76 @@ def front_rows(players, stats, *, latest=None):
     return rows
 
 
+def _deck_names(decks):
+    data, rules_version = RuleAdmin(settings.mycard_archive_dir / 'deck-rules.json').read()
+    cards = catalog()
+
+    def revision():
+        # 卡库可能原子换库，也可能仅更新 WAL。只返回不可反推路径的版本标识。
+        versions = [rules_version]
+        for path in (cards.path, cards.path.with_name(cards.path.name + '-wal')):
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                if path == cards.path:
+                    raise
+                continue
+            versions.append(f'{info.st_ino}:{info.st_size}:{info.st_mtime_ns}')
+        return hashlib.sha256('|'.join(versions).encode()).hexdigest()
+
+    version = revision()
+    if not decks:
+        return {'revision': version}
+    codes = {code for rule in data['rules'] for code in rule['cards']}
+    codes.update(code for deck in decks for code in deck)
+    identities = cards.canonical_codes(codes)
+
+    class BatchCatalog:
+        @staticmethod
+        def canonical_codes(requested):
+            return {code: identities[code] for code in requested}
+
+    if revision() != version:
+        raise HTTPException(503)
+    names = []
+    for main in decks:
+        deck = Deck('', tuple(main), ())
+        labels = classify(deck, data['rules'], catalog=BatchCatalog)['labels']
+        ordered = order_display_labels(labels, data.get('hidden_home_art', []))
+        names.append(title_from_labels(deck, ordered) or '未识别')
+    return {'revision': version, 'names': names}
+
+
+@router.api_route('/mc/api/deck-names', methods=['GET', 'POST'])
+async def anonymous_deck_names(request: Request):
+    """GET 只检查缓存版本。POST 只接收匿名主卡组，不写入玩家库、统计或短链。"""
+    decks = []
+    if request.method == 'POST':
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 160 * 1024:
+                raise HTTPException(413)
+            raw.extend(chunk)
+        try:
+            payload = json.loads(raw)
+        except (ValueError, RecursionError):
+            raise HTTPException(400) from None
+        if not isinstance(payload, dict) or set(payload) != {'decks'}:
+            raise HTTPException(400)
+        decks = payload['decks']
+        if not isinstance(decks, list) or not 1 <= len(decks) <= 128:
+            raise HTTPException(400)
+        for deck in decks:
+            if (not isinstance(deck, list) or not 1 <= len(deck) <= 100
+                    or any(type(code) is not int or not 0 < code < 2**27 for code in deck)):
+                raise HTTPException(400)
+    try:
+        result = await asyncio.to_thread(_deck_names, decks)
+    except (OSError, ValueError, sqlite3.Error):
+        raise HTTPException(503) from None
+    return JSONResponse(result, headers=HEADERS)
+
+
 @router.get('/mc/api/leaderboard')
 async def front_page(page: int = Query(default=1, ge=1, le=10)):
     content = series_stats.read_page(page)

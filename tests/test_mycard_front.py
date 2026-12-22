@@ -57,6 +57,39 @@ def web(tmp_path, monkeypatch):
         yield module, client, tmp_path
 
 
+def test_anonymous_deck_names_follow_front_and_catalog(web, monkeypatch):
+    module, client, root = web
+    calls = []
+    def canonical(codes):
+        calls.append(set(codes))
+        return {n: 2 if n in (999, 100000001) else n for n in codes}
+    path = root / 'catalog.sqlite3'
+    path.touch()
+    monkeypatch.setattr(module, 'catalog', lambda: SimpleNamespace(path=path, canonical_codes=canonical))
+    url = '/mc/api/deck-names'
+    revision = client.get(url).json()['revision']
+    groups = [[1, 1, 999], [100000001] * 60, [3, 4]]
+    response = client.post(url, json={'decks': groups})
+    assert response.status_code == 200
+    # 只命中 2 时，乙规则先于甲的第二条规则命中，同张数按首次命中排序。
+    assert response.json() == {'revision': revision, 'names': ['乙分类甲分类', '60乙分类甲分类', '未识别']}
+    assert len(calls) == 1
+    rules = root / 'deck-rules.json'
+    data = json.loads(rules.read_text(encoding='utf-8'))
+    data['hidden_home_art'] = ['乙分类']
+    rules.write_text(json.dumps(data), encoding='utf-8')
+    changed = client.get(url).json()['revision']
+    assert changed != revision
+    assert client.post(url, json={'decks': groups}).json()['names'][0] == '甲分类乙分类'
+    path.write_bytes(b'updated')
+    assert client.get(url).json()['revision'] != changed
+    for invalid in [[], [[True]], [[0]], [[2**27]], [['1']], [[1]*101], [[1]]*129]:
+        assert client.post(url, json={'decks': invalid}).status_code == 400
+    assert client.post(url, json={'decks': [[1]], 'player': 'no'}).status_code == 400
+    assert client.post(url, content=b'['*200000).status_code == 413
+    assert len(calls) == 2
+
+
 def test_art_subjects_are_public_read_only_and_immediate(web):
     module, client, root = web
     path = root/'deck-rules.json'
