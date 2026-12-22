@@ -21,6 +21,9 @@ def test_on_demand_idle_is_quiet_but_request_pause_alerts(tmp_path):
         await monitor.observe(health, send, now=1001)
         await monitor.observe(health, send, now=1002)
         assert '后续请求已暂停' in send.call_args.args[0]
+        await monitor.observe(dict(mode='on_demand', ok=True, checked_at=1003,
+                                   price_checked_at=1003), send, now=1004)
+        assert '已恢复' in send.call_args.args[0]
     asyncio.run(run())
 
 

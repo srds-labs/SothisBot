@@ -29,7 +29,9 @@ class HealthNotifications:
     async def observe(self, health, send, *, now=None):
         """投递成功才确认通知；失败会在下轮重试。"""
         now = time.time() if now is None else now
-        if health and health.get('mode') == 'on_demand' and health.get('reason') != 'request_paused':
+        if (health and health.get('mode') == 'on_demand' and health.get('reason') != 'request_paused'
+                and not (health.get('ok') is True
+                         and fresh(health.get('price_checked_at'), now, PRICE_MAX_AGE))):
             return  # 空闲不做实价探测，也不把未验证的连接宣称为健康。
         state = dict(self.state)
         if state.get('alerted'):
