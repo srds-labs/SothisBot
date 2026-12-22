@@ -83,6 +83,7 @@ def test_open_miniapp_resolves_current_task_without_activity_top(monkeypatch, qu
                                         'com.tencent.mm/com.tencent.mm.plugin')
     phone, calls = load_phone(monkeypatch, activities)
     assert phone.open_miniapp() == 27843
+    assert not any('start' in args or 'tap' in args for args in calls)
     assert ('shell', 'dumpsys', 'activity', 'top') not in calls
 
 

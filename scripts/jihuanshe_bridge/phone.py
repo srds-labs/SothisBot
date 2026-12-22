@@ -316,6 +316,9 @@ class Phone:
     def open_miniapp(self):
         if self.locked():
             raise RuntimeError('device still locked')
+        current = self.miniapp_pid(self.adb('shell', 'dumpsys', 'activity', 'activities'))
+        if current is not None:
+            return current  # 后续业务上下文探针仍会核对目标小程序。
         self.adb('shell', 'am', 'start', '-W', '-n', 'com.tencent.mm/.ui.LauncherUI')
         time.sleep(1)
         point = self.locate_entry()
