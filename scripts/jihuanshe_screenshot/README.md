@@ -27,3 +27,15 @@ python -m scripts.jihuanshe_screenshot.capture --serial DEVICE_SERIAL --out quot
 3. 服务器维护结束后，检查既有 QQ release 差异、备份与回滚路径；执行 Linux 生产回归和真实 QQ 发图验收，再切换服务。
 
 本分支只提交和推送源码，不触发 main 的部署工作流。未启用定时查询或部署轮询。
+
+## 服务器准备记录（2026-12-23）
+
+已合入 main 的 `3c9ef59`，候选代码 `f39e7b0` 上传至服务器
+`~/sothis-qq/candidates/jhs-screenshot-f39e7b0`，未切换正式 QQ release。
+Linux 上截图捕获、QQ 图片回复、原查价入口、迁移、曲线按钮和静默反馈共 85 项相关测试通过；此前 Windows 缺少 Cairo 导致的两项迁移失败在 Linux 通过。
+这不是完整生产回归，也不代表自动查价或真实 QQ 发图验收完成。
+
+服务器旧 `jihuanshe-bridge.service` 已停止，并写入既有暂停条件使用的
+`~/.local/share/jihuanshe-bridge/account-paused`。新截图方案就绪前保持暂停；
+不应通过启动旧桥接或移除手机停用标记来恢复截图功能。
+当前 ADB 和手机 SSH 通道均不可用，用户选择先完成服务器准备，手机端接入与启用继续等待设备。
