@@ -365,3 +365,24 @@ def test_upgrade_legacy_english_after_restart_with_latest_catalog(images, assets
         assert images.load_disk_image(42) == (assets['zh'], 'pre')
         assert images.next_chinese_check(42)
     asyncio.run(run())
+
+
+def test_targeted_refresh_dry_run_and_backup(images, assets):
+    from scripts.refresh_card_image import refresh
+    calls = []
+    class Downloads:
+        async def get(self, url):
+            calls.append(url)
+            return assets['zh']
+    catalog = SimpleNamespace(by_id=lambda code: {'id': 99522650, 'temporary_id': '100268010'})
+    dry = asyncio.run(refresh(catalog, 100268010, 'jpg', Downloads()))
+    assert dry['image'] == 99522651 and not images.IMAGE_DIR.exists()
+    images.persist_image(99522651, (assets['en'], 'zh'), {})
+    report = asyncio.run(refresh(catalog, 100268010, 'jpg', Downloads(), apply=True))
+    assert calls == [images.CHINESE + '99522651.jpg'] * 2
+    assert images.load_disk_image(99522651)[0] == images.normalize_image(assets['zh'])
+    assert (images.Path(report['backup']) / 'full/99522651.jpg').read_bytes() == assets['en']
+    assert not (images.IMAGE_DIR / 'full/99522650.jpg').exists()
+    with pytest.raises(ValueError):
+        asyncio.run(refresh(catalog, 99522651, 'pre', Downloads(), apply=True))
+    assert len(calls) == 2
