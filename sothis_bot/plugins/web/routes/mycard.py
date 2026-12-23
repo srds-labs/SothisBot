@@ -24,7 +24,7 @@ from sothis_bot.services.mycard_archive.art import card_art
 from sothis_bot.services.mycard_archive.short_links import ShortLinks
 from sothis_bot.services.mycard_archive.profile import profile_payload, profile_ydk, card_image_code
 from sothis_bot.services.mycard_archive.overframe import image_card_info
-from sothis_bot.services.mycard_archive.full_image import full_card_image, check_chinese_image, next_chinese_check
+from sothis_bot.services.mycard_archive.full_image import full_card_image, check_chinese_image, next_chinese_check, image_revision, load_disk_image
 
 
 router = APIRouter()
@@ -298,6 +298,7 @@ async def player_profile(name: str = Query(default='', max_length=128),
 @router.get('/mc/api/card-image/{code}')
 async def profile_image(code: int, request: Request,
                         refresh: str = Query('', max_length=64, pattern=r'^[A-Za-z0-9_-]*$'),
+                        rev: str = Query('', max_length=64, pattern=r'^([a-f0-9]{64})?$'),
                         v: str = Query('', max_length=64, pattern=r'^([a-f0-9]{64})?$'),
                         size: str = Query('full', pattern='^(full|thumb)$')):
     if not 0 < code < 2**31:
@@ -313,8 +314,12 @@ async def profile_image(code: int, request: Request,
     if not image:
         raise HTTPException(404, '图片暂不可用', headers={'Cache-Control': 'public, max-age=60'})
     version = hashlib.sha256(image).hexdigest()
+    policy = 'public, no-cache'
+    if v or rev:
+        matching = (not v or v == version) and (not rev or rev == await asyncio.to_thread(image_revision, code, size))
+        policy = 'public, max-age=31536000' if matching else 'no-store'
     headers = {
-        'Cache-Control': 'no-store' if v and v != version else 'public, max-age=31536000',
+        'Cache-Control': policy,
         'X-Content-Type-Options': 'nosniff',
         'X-Card-Image-Language': language, 'ETag': '"' + version + '"'}
     if headers['ETag'] in request.headers.get('if-none-match', '').split(', '):
@@ -334,9 +339,15 @@ async def refresh_profile_image(code: int, size: str = Query('full', pattern='^(
         raise HTTPException(404, '卡片不存在', headers=HEADERS)
     code = card_image_code(code, info)
     image = await check_chinese_image(code, info, size)
-    return JSONResponse({'language': 'zh' if image else 'en',
+    language = 'zh' if image else 'en'
+    if not image:
+        cached, cached_language = await asyncio.to_thread(load_disk_image, code, size)
+        if cached_language in ('zh', 'pre'):
+            image, language = cached, cached_language
+    return JSONResponse({'language': language,
                          'version': hashlib.sha256(image).hexdigest() if image else None,
-                         'next_check': None if image else await asyncio.to_thread(next_chinese_check, code)}, headers=HEADERS)
+                         'next_check': None if language == 'zh' else await asyncio.to_thread(next_chinese_check, code)},
+                        headers=HEADERS)
 
 
 @router.api_route('/mc/{code:path}', methods=['GET', 'HEAD'])

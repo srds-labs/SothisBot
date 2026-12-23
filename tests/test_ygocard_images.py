@@ -247,11 +247,12 @@ def test_unknown_card_does_not_download_images(monkeypatch):
 
 
 def test_full_card_timeout_uses_backup_instead_of_placeholder(monkeypatch, tmp_path):
-    session = _FakeSession([TimeoutError(), _FakeResponse(404), _FakeResponse(200, card_bytes((421, 614)))])
+    session = _FakeSession([TimeoutError(), _FakeResponse(404), _FakeResponse(404), _FakeResponse(200, card_bytes((421, 614)))])
     monkeypatch.setattr(ygocard.aiohttp, 'ClientSession', lambda: session)
     monkeypatch.setattr(ygocard, 'CARD_PICS', str(tmp_path))
     data = asyncio.run(ygocard.get_ygopic(23219323, half=False))
     assert data is not None
+    assert session.urls[-2].endswith('ygopro-super-pre/data/pics/23219323.jpg')
     assert session.urls[-1] == 'https://images.ygoprodeck.com/images/cards/23219323.jpg'
     with Image.open(BytesIO(data)) as image:
         assert image.size == (421, 614)

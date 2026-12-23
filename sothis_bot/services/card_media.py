@@ -2,6 +2,8 @@
 import asyncio
 from contextvars import ContextVar
 from dataclasses import replace
+from functools import lru_cache
+import hashlib
 import json
 import os
 import time
@@ -39,6 +41,27 @@ async def resolved_image_id(session, info):
     return None
 
 
+@lru_cache(maxsize=2)
+def _source_hashes(path, stamp):
+    hashes = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        name, _, values = line.partition('.webp:')
+        digest = values.rsplit(',', 1)[-1]
+        if name.isdecimal() and len(digest) == 32:
+            hashes[int(name)] = digest
+    return hashes
+
+
+def source_hash(shared_cache, code):
+    if shared_cache:
+        path = Path(shared_cache) / 'web-metadata.txt'
+        try:
+            return _source_hashes(path, path.stat().st_mtime_ns).get(code)
+        except (OSError, ValueError):
+            pass
+    return None
+
+
 class CardMedia:
     def __init__(self, catalog, cache, *, log_message=_quiet_log, shared_cache=None):
         self.catalog, self.cache = catalog, Path(cache)
@@ -61,11 +84,27 @@ class CardMedia:
         # 旧缓存没有语言标记，可能是长期保留的英文图；隔离保留，重新核验。
         path = self.cache / 'v2' / f"{code}.jpg"
         cached = await asyncio.to_thread(read_card_image, path)
+        digest = await asyncio.to_thread(source_hash, self.shared_cache, code)
         if cached:
+            if digest and hashlib.md5(cached).hexdigest() != digest:
+                # QQ 独有的缓存没有共享大图时，也按原始 WebP 摘要更新。
+                source = image_sources(code)[0]
+                async with aiohttp.ClientSession() as session:
+                    data = await download_image(session, source, log_message=self.log_message)
+                if data and hashlib.md5(data).hexdigest() == digest:
+                    try:
+                        await asyncio.to_thread(write_card_image, path, data)
+                    except OSError:
+                        pass
+                    return data
             return cached
+        if self.shared_cache:
+            pre = await asyncio.to_thread(read_card_image, Path(self.shared_cache) / 'full/pre-release' / path.name)
+            if pre:
+                return pre
         fallback_path = path.parent / 'fallback' / path.name
         fallback = await asyncio.to_thread(read_card_image, fallback_path)
-        if fallback and time.time() - fallback_path.stat().st_mtime < 86400:
+        if fallback and not digest and time.time() - fallback_path.stat().st_mtime < 86400:
             return fallback
         temporary = info.get('temporary_id')
         migrated = temporary and code in (int(temporary), int(info['id']))
@@ -74,9 +113,9 @@ class CardMedia:
             await self.log_message(f'trace={image_trace.get()} code={code} {message}')
 
         async with aiohttp.ClientSession() as session:
-            for source in image_sources(code, half=False, pre_release_code=temporary):
+            for source in image_sources(code, half=False, pre_release_code=temporary if migrated else None):
                 chinese = source.name in {'IMAGE_CHINESE_WEBP', 'IMAGE_CHINESE'}
-                if not chinese and fallback:
+                if source.name == 'IMAGE_FULL' and fallback:
                     fallback_path.touch()
                     return fallback
                 if migrated and source.name in {'IMAGE_ORIGIN', 'IMAGE_FULL'}:

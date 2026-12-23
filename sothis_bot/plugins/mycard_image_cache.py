@@ -8,9 +8,11 @@ from nonebot import get_driver, require
 
 from sothis_bot.core.config import settings
 from sothis_bot.services.mycard_archive.image_cache import CardImageCache
+from sothis_bot.services.ygocard import catalog
 from sothis_bot.services.mycard_archive.library import DeckLibrary
 from sothis_bot.services.mycard_archive.full_image import start_image_recovery, stop_image_recovery
 from sothis_bot.services.mycard_archive.overframe_sync import ROOT, sync
+from sothis_bot.services.mycard_archive.image_sync import maintain
 
 require('nonebot_plugin_apscheduler')
 from nonebot_plugin_apscheduler import scheduler
@@ -19,6 +21,7 @@ from nonebot_plugin_apscheduler import scheduler
 cache = CardImageCache(DeckLibrary(settings.mycard_archive_dir / 'archive.sqlite3'))
 driver = get_driver()
 _overframe_task = None
+_metadata_task = None
 
 
 async def update_overframe():
@@ -50,14 +53,18 @@ async def delayed_overframe():
 
 @driver.on_startup
 async def start_cache():
-    global _overframe_task
+    global _overframe_task, _metadata_task
     cache.start()
-    await start_image_recovery()
+    await start_image_recovery(catalog)
     _overframe_task = asyncio.create_task(delayed_overframe())
+    _metadata_task = asyncio.create_task(maintain(), name="mycard-image-sync")
 
 
 @driver.on_shutdown
 async def stop_cache():
+    if _metadata_task is not None:
+        _metadata_task.cancel()
+        await asyncio.gather(_metadata_task, return_exceptions=True)
     if _overframe_task is not None:
         _overframe_task.cancel()
         await asyncio.gather(_overframe_task, return_exceptions=True)

@@ -55,7 +55,7 @@ def test_short_link_opens_internal_profile_without_ranking(web):
     assert ShortLinks(mapping.path).url('甲') == link
 
 
-@pytest.mark.parametrize('language,policy', [('en', 'public, max-age=31536000'), ('zh', 'public, max-age=31536000')])
+@pytest.mark.parametrize('language,policy', [('en', 'public, no-cache'), ('zh', 'public, no-cache'), ('pre', 'public, no-cache')])
 def test_card_image_refresh_token_and_language_cache_policy(web, monkeypatch, language, policy):
     module, client, _, _ = web
     monkeypatch.setattr(module, 'catalog', lambda: SimpleNamespace(by_id=lambda code: {'id': code}))
@@ -78,7 +78,7 @@ def test_stable_image_url_caches_fallback_and_etag_avoids_retransmission(web, mo
     async def image(*args): return b'english-image', 'en'
     monkeypatch.setattr(module, 'full_card_image', image)
     first = client.get('/mc/api/card-image/42')
-    assert first.headers['cache-control'] == 'public, max-age=31536000'
+    assert first.headers['cache-control'] == 'public, no-cache'
     second = client.get('/mc/api/card-image/42', headers={'If-None-Match':first.headers['etag']})
     assert second.status_code == 304 and second.content == b''
     # 图源临时回退时，不能把英文写进中文版本地址的浏览器缓存。
@@ -232,3 +232,28 @@ def test_profile_returns_latest_deck_and_whitelisted_stats(web, monkeypatch):
     assert client.get('/mc/api/player', params={'code': code, 'name': '甲'}).status_code == 400
     assert client.get('/mc/api/player').status_code == 400
     assert client.get('/mc/api/player', params={'code': 'x' * 12}).status_code == 404
+
+
+def test_image_revision_controls_long_cache_for_both_sizes(web, monkeypatch):
+    module, client, _, _ = web
+    monkeypatch.setattr(module, 'catalog', lambda: SimpleNamespace(by_id=lambda code: {'id': code}))
+    monkeypatch.setattr(module, 'image_revision', lambda code, size: 'b' * 64)
+    async def image(*args): return b'image', 'zh'
+    monkeypatch.setattr(module, 'full_card_image', image)
+    for size in ('full', 'thumb'):
+        url = '/mc/api/card-image/42?size=' + size + '&rev='
+        assert client.get(url + 'b'*64).headers['cache-control'] == 'public, max-age=31536000'
+        assert client.get(url + 'a'*64).headers['cache-control'] == 'no-store'
+        assert client.get(url + 'bogus').status_code == 422
+
+
+def test_refresh_exposes_newly_available_pre_release_and_keeps_deadline(web, monkeypatch):
+    import hashlib
+    module, client, _, _ = web
+    monkeypatch.setattr(module, 'catalog', lambda: SimpleNamespace(by_id=lambda code: {'id': code}))
+    async def missing(*args): return None
+    monkeypatch.setattr(module, 'check_chinese_image', missing)
+    monkeypatch.setattr(module, 'load_disk_image', lambda code, size: (size.encode(), 'pre'))
+    monkeypatch.setattr(module, 'next_chinese_check', lambda code: 1234)
+    result = client.get('/mc/api/card-image/42/refresh?size=thumb')
+    assert result.json() == {'language': 'pre', 'version': hashlib.sha256(b'thumb').hexdigest(), 'next_check': 1234}

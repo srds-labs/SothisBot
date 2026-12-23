@@ -256,15 +256,22 @@ def test_plugin_registers_background_lifecycle_without_waiting_for_downloads(mon
     async def close():
         calls.append('stop')
     module.cache = SimpleNamespace(start=lambda: calls.append('start'), close=close)
-    async def recovery_start(): calls.append('recovery-start')
+    async def metadata():
+        await asyncio.Event().wait()
+    module.maintain = metadata
+    async def recovery_start(catalog):
+        assert catalog is module.catalog
+        calls.append('recovery-start')
     async def recovery_stop(): calls.append('recovery-stop')
     module.start_image_recovery = recovery_start
     module.stop_image_recovery = recovery_stop
     async def run():
         await hooks['start']()
         assert not module._overframe_task.done()
+        assert not module._metadata_task.done()
         assert 'mycard_overframe_sync' in jobs
         await hooks['stop']()
         assert module._overframe_task.done()
+        assert module._metadata_task.cancelled()
     asyncio.run(run())
     assert calls == ['start','recovery-start','stop','recovery-stop']

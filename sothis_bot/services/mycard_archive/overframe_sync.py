@@ -235,7 +235,7 @@ async def publish(results, catalog, downloads, metadata, root, run):
             relative = f'{sub}/{image}{suffix}'
             manifest['files'][relative] = backup_file(full_image.IMAGE_DIR / relative, backup / 'files' / relative)
         save_json(backup / 'manifest.json', manifest)
-        full_image.persist_image(image, (data, 'zh'), info)
+        full_image.persist_image(image, (data, 'zh'), info, source_md5=metadata[image])
         if (full_image.load_disk_image(image) != (data, 'zh')
                 or full_image.load_disk_image(image, 'thumb') != (full_image.resize_thumbnail(data), 'zh')):
             raise OSError('卡图写入验证失败')

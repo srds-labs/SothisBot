@@ -281,3 +281,87 @@ def test_corrupt_disk_image_is_repaired_without_using_it_as_cache(images, assets
     monkeypatch.setattr(images, 'fetch_card_image', download)
     assert asyncio.run(images.full_card_image(42, {})) == (assets['zh'], 'zh')
     assert images.load_disk_image(42) == (assets['zh'], 'zh')
+
+
+def test_pre_release_beats_verified_english_and_uses_registered_code(monkeypatch):
+    from sothis_bot.services.mycard_archive import full_image
+    async def forbidden(*args): pytest.fail('不能先查询英文图')
+    monkeypatch.setattr(full_image, 'resolved_image_id', forbidden)
+    calls = []
+    async def download(session, url):
+        calls.append(url)
+        return b'pre'
+    info = {'id': 123, 'temporary_id': '100000123'}
+    assert asyncio.run(fetch_card_image(123, info, download=download, try_chinese=False)) == (b'pre', 'pre')
+    assert calls == [full_image.IMAGE_PRE_RELEASE + '100000123.jpg']
+
+
+def test_full_is_authoritative_for_thumbnail_and_version(images, assets):
+    images.persist_image(42, (assets['en'], 'en'), {})
+    english = images.image_revision(42)
+    images.persist_image(42, (assets['zh'], 'pre'), {})
+    assert images.load_disk_image(42)[1] == 'pre'
+    assert images.image_revision(42) != english
+    images.persist_image(42, (assets['zh'], 'zh'), {})
+    first = images.image_revision(42)
+    images.write_card_image(images.IMAGE_DIR / 'full/42.jpg', assets['en'])
+    assert images.image_revision(42) != first
+    assert images.load_disk_image(42, 'thumb') == (images.resize_thumbnail(assets['en']), 'zh')
+
+
+def test_metadata_sync_initial_changed_unchanged_and_bad_download(images, assets, monkeypatch):
+    import hashlib
+    from sothis_bot.services.mycard_archive import image_sync
+    images.write_card_image(images.IMAGE_DIR / '42.jpg', assets['en'])
+    raw = assets['zh']
+    calls = []
+    class Downloads:
+        async def get(self, url):
+            calls.append(url)
+            if url.endswith('metadata'):
+                digest = hashlib.md5(raw).hexdigest()
+                return ''.join(f'{i}.webp:123,123,{digest}\n' for i in range(1, 1001)).encode()
+            return raw
+    def run():
+        return asyncio.run(image_sync.sync(Downloads(), interval=0))
+    assert run() == (1, 0)
+    assert images.load_disk_image(42)[0] == images.normalize_image(raw)
+    assert images.load_disk_image(42, 'thumb')[0] == images.resize_thumbnail(images.normalize_image(raw))
+    assert run() == (0, 0)
+    assert len(calls) == 2
+    before = images.image_revision(42)
+    raw = assets['en']
+    (images.IMAGE_DIR / 'web-metadata.txt').unlink()
+    assert run() == (1, 0)
+    assert images.image_revision(42) != before
+    current = images.load_disk_image(42)
+    with pytest.raises(ValueError):
+        image_sync.publish(42, assets['zh'], hashlib.md5(raw).hexdigest())
+    with pytest.raises(ValueError):
+        image_sync.parse_metadata('42.webp:2,1,bad')
+    assert images.load_disk_image(42) == current
+    assert images.read_state(42)['source_md5'] == hashlib.md5(raw).hexdigest()
+
+
+def test_upgrade_legacy_english_after_restart_with_latest_catalog(images, assets, monkeypatch):
+    images.persist_image(42, (assets['en'], 'en'), {'id': 42})
+    state = images.read_state(42)
+    state['next_check'] = 0
+    images.write_state(42, state)
+    calls = []
+    async def pre(code, info):
+        calls.append((code, info['temporary_id']))
+        return assets['zh']
+    monkeypatch.setattr(images, 'fetch_pre_release', pre)
+    async def run():
+        catalog = SimpleNamespace(by_id=lambda code: {'id': 42, 'temporary_id': '100000042'})
+        await images.start_image_recovery(catalog)
+        for _ in range(100):
+            if images.load_disk_image(42)[1] == 'pre':
+                break
+            await asyncio.sleep(.01)
+        await images.stop_image_recovery()
+        assert calls == [(42, '100000042')]
+        assert images.load_disk_image(42) == (assets['zh'], 'pre')
+        assert images.next_chinese_check(42)
+    asyncio.run(run())

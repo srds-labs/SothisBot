@@ -62,3 +62,29 @@ def test_wrong_identity_never_uses_unverified_image(monkeypatch, tmp_path):
     assert asyncio.run(media.full(CARD['id'])) is None
     assert not any('images.ygoprodeck.com' in url for url in session.urls)
     assert not list(tmp_path.iterdir())
+
+
+def test_qq_prefers_pre_release_before_english(monkeypatch, tmp_path):
+    session = Session(historical_retry=True)
+    monkeypatch.setattr(card_media.aiohttp, 'ClientSession', lambda: session)
+    media = card_media.CardMedia(SimpleNamespace(by_id=lambda code: CARD), tmp_path)
+    assert asyncio.run(media.full(CARD['id'])) == card_bytes()
+    assert not any('ygoprodeck.com' in url for url in session.urls)
+
+
+def test_qq_private_cache_obeys_source_digest_and_preserves_on_error(monkeypatch, tmp_path):
+    import hashlib
+    shared = tmp_path / 'shared'
+    path = tmp_path / 'v2' / (str(CARD['id']) + '.jpg')
+    old = card_bytes() + b'previous'
+    card_media.write_card_image(path, old)
+    digest = hashlib.md5(card_bytes()).hexdigest()
+    card_media.write_card_image(shared/'web-metadata.txt', f"{CARD['id']}.webp:123,123,{digest}".encode())
+    media = card_media.CardMedia(SimpleNamespace(by_id=lambda code: CARD), tmp_path, shared_cache=shared)
+    async def wrong(*args, **kwargs): return b'wrong'
+    monkeypatch.setattr(card_media, 'download_image', wrong)
+    assert asyncio.run(media.full(CARD['id'])) == old
+    async def good(*args, **kwargs): return card_bytes()
+    monkeypatch.setattr(card_media, 'download_image', good)
+    assert asyncio.run(media.full(CARD['id'])) == card_bytes()
+    assert path.read_bytes() == card_bytes()

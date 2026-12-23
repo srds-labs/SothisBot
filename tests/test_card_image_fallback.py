@@ -82,7 +82,8 @@ def test_both_entrypoints_recover_from_missing_invalid_or_timed_out_sources(monk
     if not artwork:
         assert (tmp_path / 'fallback' / '101307030.jpg').read_bytes() == data
         assert asyncio.run(loader(101307030)) == data
-        assert len(session.urls) == 4
+        assert len(session.urls) == 3
+        assert not any('ygoprodeck.com' in url for url in session.urls)
 
 
 @pytest.mark.parametrize('artwork', [True, False])
@@ -181,3 +182,17 @@ def test_cancellation_does_not_start_fallback_requests(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(ygocard.get_image_by_id(101307030))
     assert len(session.urls) == 1
+
+
+def test_legacy_english_cache_can_upgrade_to_pre_release(monkeypatch, tmp_path):
+    import os
+    path = tmp_path / 'fallback/101307030.jpg'
+    path.parent.mkdir()
+    path.write_bytes(card_bytes() + b'old')
+    os.utime(path, (100, 100))
+    monkeypatch.setattr(ygocard, 'CARD_PICS', str(tmp_path))
+    session = Session(Response(404))
+    monkeypatch.setattr(ygocard.aiohttp, 'ClientSession', lambda: session)
+    assert asyncio.run(ygocard.get_ygopic(101307030)) == card_bytes()
+    assert session.urls[-1] == CDN + '101307030.jpg'
+    assert path.read_bytes() == card_bytes()

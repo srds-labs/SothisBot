@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import sqlite3
+import time
 from urllib.parse import quote
 
 import aiohttp
@@ -142,12 +143,19 @@ async def get_ygopic(id: int, half: bool = True, *, refresh=False):
         cached = await asyncio.to_thread(read_card_image, path)
         if cached:
             return cached
+    shared_pre = await asyncio.to_thread(read_card_image, os.path.join(CARD_PICS, 'full', 'pre-release', f'{id}.jpg'))
+    if shared_pre and not refresh:
+        return shared_pre
     identity = await _image_identity(id)
     # 旧备用缓存只检查过图片格式，不能证明迁移过编号的卡片身份。
     fallback_path = os.path.join(directory, 'fallback-identified' if identity else 'fallback', f'{id}.jpg')
     fallback = await asyncio.to_thread(read_card_image, fallback_path)
     if fallback and not refresh:
-        return fallback
+        try:
+            if time.time() - os.path.getmtime(fallback_path) < 86400:
+                return fallback
+        except OSError:
+            pass
 
     async with aiohttp.ClientSession() as session:
         async def download(source, path):
@@ -167,9 +175,15 @@ async def get_ygopic(id: int, half: bool = True, *, refresh=False):
             if data:
                 return data
         # 后台重试中文源时仍可继续使用真实备用图，无需重复下载。
-        if fallback:
-            return fallback
+        if shared_pre:
+            return shared_pre
         for source in sources[2:]:
+            if source.name == 'IMAGE_FULL' and fallback:
+                try:
+                    await asyncio.to_thread(os.utime, fallback_path, None)
+                except OSError:
+                    pass
+                return fallback
             source = await _identified_source(session, source, id, identity)
             if source is None:
                 continue

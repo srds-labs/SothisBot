@@ -1,4 +1,5 @@
 """玩家公开卡组页：只输出公开资料，不返回采集状态、对局原文或用户绑定。"""
+from .full_image import image_revision
 from .sorting import sort_sections
 from ..card_image_policy import card_image_code as card_image_code
 
@@ -17,12 +18,14 @@ def profile_payload(player, version, stats, catalog, title=''):
     details = {}
     for code in codes:
         info = cards.get(code) or {}
+        image_code = card_image_code(code, info)
         details[str(code)] = {
             'code': code, 'id': info.get('id', code), 'cid': info.get('cid'),
             'name': info.get('cn_name') or info.get('jp_name') or info.get('en_name') or f'卡片 {code}',
             'jp_name': info.get('jp_name', ''), 'en_name': info.get('en_name', ''),
             'text': info.get('text', {}), 'data': info.get('data', {}),
-            'image': f'/mc/api/card-image/{card_image_code(code, info)}',
+            'image': f'/mc/api/card-image/{image_code}',
+            'image_revision': image_revision(image_code),
         }
     result['deck'] = {'name': title or '未识别', 'main': main, 'extra': extra, 'side': side,
                       'updated_at': version.updated_at, 'cards': details}

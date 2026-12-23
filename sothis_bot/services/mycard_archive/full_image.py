@@ -1,9 +1,12 @@
 """完整卡图的有界下载与语言回退；拒绝空白和未知卡占位图。"""
 import asyncio
 from collections import OrderedDict
+from functools import lru_cache
+import hashlib
 import io
 import json
 import logging
+import sqlite3
 import threading
 from pathlib import Path
 import time
@@ -71,11 +74,31 @@ async def fetch_chinese_image(code, info, *, download=download_image):
     return None
 
 
+async def fetch_pre_release(code, info, *, download=download_image):
+    temporary = int(info.get('temporary_id') or 0)
+    migrated = temporary and code in (temporary, info.get('id'))
+    candidates = (temporary, code) if migrated else ((code,) if code >= 100000000 else ())
+    if not candidates:
+        return None
+    async with aiohttp.ClientSession() as session:
+        for candidate in dict.fromkeys(candidates):
+            try:
+                image = await download(session, f'{IMAGE_PRE_RELEASE}{candidate}.jpg')
+                if image:
+                    return image
+            except (aiohttp.ClientError, TimeoutError, OSError, ValueError):
+                continue
+    return None
+
+
 async def fetch_card_image(code, info, *, download=download_image, try_chinese=True):
     """备用源只按卡号或精确英文名解析，不使用模糊名称猜测卡图。"""
     image = await fetch_chinese_image(code, info, download=download) if try_chinese else None
     if image:
         return image, 'zh'
+    image = await fetch_pre_release(code, info, download=download)
+    if image:
+        return image, 'pre'
     async with aiohttp.ClientSession() as session:
         async def attempt(url):
             try:
@@ -95,12 +118,6 @@ async def fetch_card_image(code, info, *, download=download_image, try_chinese=T
                 image = await attempt(f'{ENGLISH}{canonical}.jpg')
         if image:
             return image, 'en'
-        # 已登记的旧编号可用于过渡图；明确异画不能退回原卡的先行图。
-        candidates = (temporary, code) if migrated else ((code,) if code >= 100000000 else ())
-        for candidate in dict.fromkeys(candidates):
-            image = await attempt(f'{IMAGE_PRE_RELEASE}{candidate}.jpg')
-            if image:
-                return image, 'pre'
     return None, None
 
 
@@ -108,7 +125,7 @@ def disk_image(path):
     """内存只作加速；淘汰内存条目不会删除或过期磁盘图片。"""
     try:
         stat = path.stat()
-        signature = (stat.st_mtime_ns, stat.st_size)
+        signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
         with _disk_lock:
             cached = _disk_cache.get(path)
             if cached and cached[0] == signature:
@@ -125,6 +142,7 @@ def disk_image(path):
         return None
 
 
+@lru_cache(maxsize=128)
 def resize_thumbnail(data):
     with Image.open(io.BytesIO(data)) as image:
         if image.width <= 200 and image.height <= 290:
@@ -135,25 +153,40 @@ def resize_thumbnail(data):
         return out.getvalue()
 
 
+def image_paths(code, size, chinese_only=False):
+    # 大图是唯一母版。只有历史缓存还没有大图时才直接展示已有小图。
+    sources = [('zh', Path()), ('pre', Path('pre-release')), ('en', Path('fallback'))]
+    if chinese_only:
+        sources = sources[:1]
+    for language, sub in sources:
+        yield language, IMAGE_DIR / 'full' / sub / f'{code}.jpg'
+    if size == 'thumb':
+        for language, sub in sources:
+            yield language, IMAGE_DIR / 'web-thumbs' / sub / f'{code}.jpg'
+            yield language, IMAGE_DIR / sub / f'{code}.jpg'
+
+
+@lru_cache(maxsize=4096)
+def _revision(path, language, signature):
+    return hashlib.sha256(language.encode() + path.read_bytes()).hexdigest()
+
+
+def image_revision(code, size='thumb'):
+    """资料页批量携带本地母版版本，无需每张卡另发检查请求。"""
+    for language, path in image_paths(code, size):
+        try:
+            stat = path.stat()
+            return _revision(path, language, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            continue
+    return ''
+
+
 def load_disk_image(code, size='full', *, chinese_only=False):
-    for language in ('zh',) if chinese_only else ('zh', 'en', 'pre'):
-        sub = Path() if language == 'zh' else Path('pre-release' if language == 'pre' else 'fallback')
-        if size == 'thumb':
-            candidates = [IMAGE_DIR / 'web-thumbs' / sub / f'{code}.jpg',
-                          IMAGE_DIR / sub / f'{code}.jpg',
-                          IMAGE_DIR / 'full' / sub / f'{code}.jpg']
-        else:
-            candidates = [IMAGE_DIR / 'full' / sub / f'{code}.jpg']
-        for path in candidates:
-            data = disk_image(path)
-            if not data:
-                continue
-            if size == 'thumb':
-                small = resize_thumbnail(data)
-                if small != data:
-                    write_card_image(IMAGE_DIR / 'web-thumbs' / sub / f'{code}.jpg', small)
-                data = small
-            return data, language
+    for language, path in image_paths(code, size, chinese_only):
+        data = disk_image(path)
+        if data:
+            return (resize_thumbnail(data) if size == 'thumb' else data), language
     return None, None
 
 
@@ -186,15 +219,19 @@ def record_failure(code, info):
     return state
 
 
-def persist_image(code, result, info):
+def persist_image(code, result, info, *, source_md5=None):
     data, language = result
     if not data:
         return
     sub = Path() if language == 'zh' else Path('pre-release' if language == 'pre' else 'fallback')
-    write_card_image(IMAGE_DIR / 'full' / sub / f'{code}.jpg', data)
     write_card_image(IMAGE_DIR / 'web-thumbs' / sub / f'{code}.jpg', resize_thumbnail(data))
+    write_card_image(IMAGE_DIR / 'full' / sub / f'{code}.jpg', data)
     if language == 'zh':
-        write_state(code, {'attempts': 0, 'next_check': 0, 'complete': True, 'info': {}})
+        state = {'attempts': 0, 'next_check': 0, 'complete': True, 'info': {}}
+        if source_md5:
+            stat = (IMAGE_DIR / 'full' / f'{code}.jpg').stat()
+            state.update(source_md5=source_md5, file=[stat.st_mtime_ns, stat.st_size])
+        write_state(code, state)
     elif not read_state(code):
         record_failure(code, info)
 
@@ -237,8 +274,19 @@ async def recover_chinese(code, info):
         if not state or state.get('complete'):
             return
         await asyncio.sleep(max(0, state['next_check'] - time.time()))
+        state = await asyncio.to_thread(read_state, code)
+        if not state or state.get('complete'):
+            return
+        info = state.get('info') or info
         try:
-            await retry_chinese(code, info)
+            if not await retry_chinese(code, info):
+                # 英文旧缓存也要检查是否已有先行图，不阻塞前台命中。
+                _, language = await asyncio.to_thread(load_disk_image, code)
+                if language == 'en':
+                    async with _limit:
+                        pre = await fetch_pre_release(code, info)
+                    if pre:
+                        await asyncio.to_thread(persist_image, code, (pre, 'pre'), info)
             existing, _ = await asyncio.to_thread(load_disk_image, code, 'full', chinese_only=True)
             if existing:
                 return
@@ -255,18 +303,31 @@ def schedule_recovery(code, info):
 
 
 async def ensure_recovery(code, info):
-    if not await asyncio.to_thread(read_state, code):
+    state = await asyncio.to_thread(read_state, code)
+    if not state or state.get('complete'):
         await asyncio.to_thread(record_failure, code, info)
+    elif info.get('temporary_id') and not state.get('info', {}).get('temporary_id'):
+        state['info'] = {**state.get('info', {}), 'temporary_id': info['temporary_id'], 'id': info.get('id')}
+        await asyncio.to_thread(write_state, code, state)
     schedule_recovery(code, info)
 
 
-async def start_image_recovery():
+async def start_image_recovery(catalog=None):
     def pending():
         directory = IMAGE_DIR / 'web-recovery'
         return [(int(p.stem), read_state(int(p.stem))) for p in directory.glob('*.json') if p.stem.isdecimal()]
     for code, state in await asyncio.to_thread(pending):
         if state and not state.get('complete'):
-            schedule_recovery(code, state.get('info', {}))
+            info = state.get('info', {})
+            # 老版本没有保存临时编号。重启时补全最新身份，仍沿用原中文重试期限。
+            if catalog and not info.get('temporary_id'):
+                try:
+                    current = await asyncio.to_thread(catalog.by_id, code)
+                    if current and current.get('temporary_id'):
+                        info = current
+                except (OSError, sqlite3.Error):
+                    logging.getLogger(__name__).warning('暂时无法补全卡图身份 code=%s', code)
+            await ensure_recovery(code, info)
 
 
 async def stop_image_recovery():

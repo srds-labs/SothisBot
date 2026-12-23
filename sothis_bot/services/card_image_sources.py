@@ -34,7 +34,7 @@ def image_sources(code, *, artwork=False, half=False, pre_release_code=None):
     backups.append(ImageSource('IMAGE_PRE_RELEASE', f'{IMAGE_PRE_RELEASE}{code}.jpg', retries=1))
     if artwork:
         return (ImageSource('IMAGE_ORIGIN', f'{IMAGE_ORIGIN}{code}.jpg', full_card=False), webp, chinese, *backups)
-    return (webp, chinese, ImageSource('IMAGE_FULL', f'{IMAGE_FULL}{code}.jpg'), *backups)
+    return (webp, chinese, *backups, ImageSource('IMAGE_FULL', f'{IMAGE_FULL}{code}.jpg'))
 
 
 async def download_image(session, source, *, log_message):

@@ -126,7 +126,7 @@ def test_publish_backs_up_and_only_exposes_complete_verified_images(tmp_path, mo
     result = {'base': 100, 'image': 103, 'catalog_id': 1, 'cid': 2,
               'reference_images': [1], 'references': [], 'scores': [], 'candidates': [100, 103]}
     if failure == 'write':
-        def broken(*args): raise OSError('disk full')
+        def broken(*args, **kwargs): raise OSError('disk full')
         monkeypatch.setattr(sync.full_image, 'persist_image', broken)
     operation = sync.publish([result], catalog, Downloads(),
                              {100: '', 103: 'wrong' if failure == 'source_changed' else hashlib.md5(data).hexdigest()}, root, run)
