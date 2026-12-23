@@ -18,7 +18,6 @@ async def send_added(bot, event, added):
     except Exception as error:
         # 添加已完成；按钮失败不能误报保存失败，也不自动重新添加。
         report('alias_undo_button_failed', error)
-        await bot.send(event, f'{added}\n删除按钮发送失败，可用：删除别名 {added.code} {added.alias}')
 
 
 def undo_handler(catalog):

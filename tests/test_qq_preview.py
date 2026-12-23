@@ -86,22 +86,16 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("only-user", output)
         self.assertFalse(pager.pending)
 
-    async def test_explicit_rejection_falls_back_and_keeps_codes_in_logs_only(self):
+    async def test_explicit_rejection_is_silent_and_keeps_codes_in_logs_only(self):
         client = bot()
         failure = ActionFailed(Response(403, content=json.dumps({"code": 304003, "message": "secret-payload"})))
-        client._request.side_effect = [failure, {"id": "synthetic-reply", "timestamp": NOW.isoformat()}]
-        _, output, _ = await self.run_preview(client)
-        self.assertEqual(client._request.call_count, 2)
-        payload = client._request.call_args.args[0].json
-        self.assertEqual(payload["msg_type"], 0)
-        self.assertEqual(payload["msg_seq"], 2)
-        self.assertNotIn("304003", payload["content"])
-        self.assertIn("已改用普通文字", payload["content"])
-        self.assertTrue(payload["content"].endswith(INFO["text"]["desc"]))
-        from sothis_bot.services.card_text import format_card_effect
-        self.assertTrue(payload["content"].endswith(format_card_effect(INFO)))
+        client._request.side_effect = failure
+        pager, output, _ = await self.run_preview(client)
+        self.assertEqual(client._request.call_count, 1)
+        self.assertTrue(pager.pending)
         self.assertIn("304003", output)
-        self.assertIn("text_fallback_api_accepted", output)
+        self.assertIn("reply_send_failed", output)
+        self.assertNotIn("accepted", output)
         self.assertNotIn("secret-payload", output)
 
     async def test_network_failure_is_not_retried_or_reported_as_accepted(self):

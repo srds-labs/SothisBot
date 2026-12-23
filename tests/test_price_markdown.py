@@ -72,7 +72,7 @@ def test_default_upgrade_adds_new_version_fields_without_revealing_hidden_old_fi
 
 
 @pytest.mark.parametrize('status',[400,403])
-def test_failed_long_quote_retries_whole_content_and_curve_button(status):
+def test_failed_long_quote_retries_whole_content_and_curve_button(status, capsys):
     import json
     from unittest.mock import Mock
     from nonebot.adapters.qq.exception import ActionFailed
@@ -92,7 +92,7 @@ def test_failed_long_quote_retries_whole_content_and_curve_button(status):
         keyboard=HistoryButtons(Mock(),None).quote_keyboard(bot,event,quote)
         await pager.send(bot,event,quote,keyboard=keyboard)
         sent=messages(client)
-        assert len(sent)==2 and sent[0].json['markdown']['content']==quote
+        assert len(sent)==1 and sent[0].json['markdown']['content']==quote
         assert sent[0].json['keyboard']['content']['rows'][0]['buttons'][0]['render_data']['label']=='卡价曲线'
         pending=pager.pending[context(bot,event)]
         assert pending.offset==0 and pending.text==quote and pending.keyboard==keyboard
@@ -102,3 +102,5 @@ def test_failed_long_quote_retries_whole_content_and_curve_button(status):
         assert messages(client)[-1].json['keyboard']==sent[0].json['keyboard']
         assert not pager.pending
     asyncio.run(run())
+    diagnostics = capsys.readouterr().out
+    assert 'reply_send_failed' in diagnostics and '304003' in diagnostics

@@ -187,8 +187,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         bot = self.bot()
         bot.send_to_c2c.side_effect = [None, RuntimeError("synthetic-sensitive-error")]
         text = "x" * 7000
-        with self.assertRaises(RuntimeError):
-            await pager.send(bot, event(), text)
+        await pager.send(bot, event(), text)
         self.assertEqual(bot.send_to_c2c.call_count, 2)
         state = next(iter(pager.pending.values()))
         self.assertEqual(state.text[state.offset:], text[TEXT_CHARS:])

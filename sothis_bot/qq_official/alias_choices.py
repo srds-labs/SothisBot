@@ -72,7 +72,8 @@ class AliasChoices:
         for card in cards:
             code = stable_code(card)
             if code is None:
-                await bot.send(event, '候选卡片缺少有效卡密，暂时无法生成选择按钮。')
+                from .media import send_formatted
+                await send_formatted(bot, event, '候选卡片缺少有效卡密，暂时无法生成选择按钮。', None)
                 return True
             name = card.get('cn_name') or card.get('jp_name') or card.get('en_name') or code
             choices.append((name, f'{canonical} {code}{suffix}'))
@@ -109,4 +110,3 @@ class AliasChoices:
             await asyncio.wait_for(bot.send(event, message), timeout=20)
         except Exception as error:
             report('alias_buttons_failed', error)
-            await bot.send(event, '选择按钮发送未成功，请重新查询。')

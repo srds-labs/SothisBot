@@ -82,7 +82,9 @@ async def reply_for(text: str, catalog=None) -> str | None:
         info = await asyncio.wait_for(asyncio.to_thread(catalog.search, argument, fuzzy=True), timeout=8)
     except AmbiguousCardName as exc:
         return str(exc)
-    except Exception:
+    except Exception as exc:
+        from .preview import report
+        report('card_lookup_failed', exc)
         return present('common.commands_6', {})
     if not info:
         return present('common.commands_7', {})

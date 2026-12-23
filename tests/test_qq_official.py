@@ -361,10 +361,12 @@ class SdkTests(unittest.IsolatedAsyncioTestCase):
         bot.send.side_effect = RuntimeError("private-error")
         event.id = "fake-error-message"
         with patch.object(plugin, "reply_for", return_value="pong"), \
-             patch.object(plugin, "logger") as logger:
+             patch.object(sys, "stdout", io.StringIO()) as diagnostics:
             await matcher.function(bot, event)
         self.assertEqual(bot.send.call_count, 1)
-        self.assertNotIn("private-error", str(logger.warning.call_args))
+        self.assertIn("reply_send_failed", diagnostics.getvalue())
+        self.assertIn("RuntimeError", diagnostics.getvalue())
+        self.assertNotIn("private-error", diagnostics.getvalue())
 
 
 class StartupTests(unittest.TestCase):

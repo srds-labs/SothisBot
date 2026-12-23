@@ -79,7 +79,7 @@ def test_button_owner_scope_lifetime_and_single_use(catalog, kind, attempt):
     asyncio.run(run())
 
 
-def test_button_rejection_preserves_success_and_offers_manual_delete(catalog):
+def test_button_rejection_preserves_success_without_supplementary_message(catalog):
     async def run():
         added = await add_alias_reply(catalog, '1234 小龙', with_receipt=True)
         client = transport(); original = client._request.side_effect
@@ -92,7 +92,7 @@ def test_button_rejection_preserves_success_and_offers_manual_delete(catalog):
         await send_added(controller.wrap(NamedFileBot(client), incoming), incoming, added)
         assert catalog.search('小龙')['id'] == 1234
         assert not controller.actions
-        assert messages(client)[-1].json['content'] == '已添加别名：小龙 → 青眼白龙\n删除按钮发送失败，可用：删除别名 00001234 小龙'
+        assert len(messages(client)) == 1
     asyncio.run(run())
 
 

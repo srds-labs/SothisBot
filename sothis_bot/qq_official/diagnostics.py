@@ -5,7 +5,7 @@ import json
 SAFE_TYPES = frozenset({
     "RuntimeError", "ValueError", "TypeError", "ImportError", "ModuleNotFoundError",
     "TimeoutError", "ConnectionError", "PermissionError", "FileNotFoundError", "OSError",
-    "ValidationError", "ClientConnectorError", "ClientConnectorDNSError",
+    "ImageDeliveryError", "ValidationError", "ClientConnectorError", "ClientConnectorDNSError",
     "ClientConnectorCertificateError", "ClientConnectorSSLError", "ClientResponseError",
     "ServerDisconnectedError", "ClientConnectionError", "NetworkError", "ActionFailed",
     "UnauthorizedException", "RateLimitException", "WebSocketClosed", "CancelledError",

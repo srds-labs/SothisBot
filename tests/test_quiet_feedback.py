@@ -130,3 +130,65 @@ def test_default_copy_upgrade_preserves_user_text_and_modes():
     assert upgrade_spec(key, custom) == custom
     assert 'attachments.business_38bd1f82' not in SCHEMA['states']
     assert 'price.prices_3' not in SCHEMA['states']
+
+
+
+def test_registered_handler_distinguishes_query_and_delivery_failure():
+    import subprocess
+    import sys
+    from textwrap import dedent
+    script = dedent('''
+        import asyncio, sys
+        sys.path.insert(0, 'tests')
+        import nonebot
+        nonebot.logger.remove()
+        nonebot.init(driver='~aiohttp', _env_file=[], log_level='ERROR')
+        from unittest.mock import AsyncMock, patch
+        from nonebot.adapters.qq.exception import ActionFailed
+        from nonebot.drivers import Response
+        from sothis_bot.qq_official.plugin import register
+        from sothis_bot.qq_official.business import Queries
+        from sothis_bot.qq_official.config import PilotConfig
+        from sothis_bot.services.platform import Result
+        from test_qq_migration import bot, event
+
+        async def run():
+            queries = Queries(None)
+            queries.handle = AsyncMock()
+            handler = register(PilotConfig('app', 'fake', users=frozenset({'u'})), queries=queries).handlers[0].call
+            for i, command, exc, expected in [
+                (1, '历史', TimeoutError('synthetic-secret'), '查询超时，请稍后重试。'),
+                (2, '历史', OSError('synthetic-secret'), '查询失败，请稍后重试。'),
+                (3, '添加别名 卡名 别名', TimeoutError('synthetic-secret'), '操作结果尚未确认，请先查询状态，勿重复提交。'),
+                (4, '闲聊', RuntimeError('synthetic-secret'), None),
+            ]:
+                queries.handle.side_effect = exc
+                client = bot()
+                await handler(client, event(id=str(i), text=command))
+                if expected is None:
+                    client.send_to_c2c.assert_not_awaited()
+                else:
+                    client.send_to_c2c.assert_awaited_once()
+                    assert str(client.send_to_c2c.await_args.kwargs['message']) == expected
+            queries.handle.side_effect = None
+            queries.handle.return_value = Result(media=('first-part', 'failed-part', 'last-part'))
+            client = bot()
+            client.send_to_c2c.side_effect = [None, ActionFailed(Response(429, content='{"code":304003,"message":"synthetic-secret"}')), None]
+            await handler(client, event(id='partial', text='历史'))
+            assert [str(c.kwargs['message']) for c in client.send_to_c2c.await_args_list] == ['first-part', 'failed-part']
+            client.send_to_c2c.side_effect = None
+            await handler(client, event(id='continue', text='继续'))
+            assert [str(c.kwargs['message']) for c in client.send_to_c2c.await_args_list] == ['first-part', 'failed-part', 'failed-part', 'last-part']
+            client = bot()
+            queries.handle.return_value = Result('body')
+            with patch('sothis_bot.qq_official.results.ResultDelivery.send', side_effect=RuntimeError('synthetic-secret')):
+                await handler(client, event(id='delivery', text='历史'))
+            client.send_to_c2c.assert_not_awaited()
+        asyncio.run(run())
+    ''')
+    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, encoding='utf-8', timeout=30)
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert 'business_query_failed' in result.stdout
+    assert 'reply_send_failed' in result.stdout and '304003' in result.stdout and '429' in result.stdout
+    assert 'result_delivery_failed' in result.stdout
+    assert 'synthetic-secret' not in result.stdout
