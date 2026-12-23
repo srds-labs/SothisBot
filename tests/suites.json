@@ -17,6 +17,7 @@
       "tests/test_qq_custom_menu.py",
       "tests/test_qq_daily_markdown.py",
       "tests/test_qq_forward_receipt.py",
+      "tests/test_qq_gateway.py",
       "tests/test_qq_jhs_monitor.py",
       "tests/test_qq_migration.py",
       "tests/test_qq_official.py",

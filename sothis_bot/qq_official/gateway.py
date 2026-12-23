@@ -1,4 +1,4 @@
-"""sothis-qq-only QQ gateway receive deadline, derived from the server heartbeat.
+"""Official QQ gateway startup retries and heartbeat-based receive deadlines.
 
 QQ adapter 1.7.1 supplies timeout=30. NoneBot's aiohttp driver interprets that
 as ws_receive=30, shorter than QQ's idle heartbeat period. Keep SDK heartbeat,
@@ -14,6 +14,8 @@ from nonebot.adapters.qq import Adapter
 from nonebot.adapters.qq.models import HeartbeatAck, Hello, InvalidSession, Reconnect
 from nonebot.internal.driver import Timeout
 
+GATEWAY_LOOKUP_TIMEOUT = 30
+
 
 def heartbeat_deadline(interval_ms):
     if type(interval_ms) is not int or not 1000 <= interval_ms <= 300000:
@@ -23,7 +25,8 @@ def heartbeat_deadline(interval_ms):
 
 
 def telemetry(event, **numbers):
-    allowed = {'hello', 'heartbeat_ack', 'receive_timeout', 'closed', 'server_reconnect', 'invalid_session'}
+    allowed = {'hello', 'heartbeat_ack', 'receive_timeout', 'closed', 'server_reconnect', 'invalid_session',
+               'gateway_retry'}
     assert event in allowed
     assert all(type(value) in (int, float) for value in numbers.values())
     print('SOTHIS_QQ_GATEWAY ' + json.dumps({'event': event, **numbers}, sort_keys=True), flush=True)
@@ -51,6 +54,25 @@ class GatewaySocket:
 
 
 class SothisQQAdapter(Adapter):
+    async def _call_api(self, bot, api, **data):
+        # SDK 1.7.4 exits the startup task if discovery fails before its WebSocket
+        # reconnect loop. Retry only this read, leaving shard creation to the SDK.
+        if api != 'shard_url_get':
+            return await super()._call_api(bot, api, **data)
+
+        delay = 5
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                return await asyncio.wait_for(
+                    super()._call_api(bot, api, **data), timeout=GATEWAY_LOOKUP_TIMEOUT
+                )
+            except Exception:
+                telemetry('gateway_retry', attempt=attempt, delay_seconds=delay)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 60)
+
     @staticmethod
     def payload_to_event(payload):
         from .shared_video import shared_video, shared_card_metadata
