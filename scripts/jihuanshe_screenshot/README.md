@@ -39,3 +39,6 @@ Linux 上截图捕获、QQ 图片回复、原查价入口、迁移、曲线按�
 `~/.local/share/jihuanshe-bridge/account-paused`。新截图方案就绪前保持暂停；
 不应通过启动旧桥接或移除手机停用标记来恢复截图功能。
 当前 ADB 和手机 SSH 通道均不可用，用户选择先完成服务器准备，手机端接入与启用继续等待设备。
+
+Windows 打包必须保留手机 shell 脚本的 LF 换行；`.gitattributes` 已固定该目录的
+`*.sh` 为 LF。候选目录的 `control.sh` 已替换为原始 LF 文件，并通过 Linux `sh -n`。
