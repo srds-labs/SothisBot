@@ -56,7 +56,10 @@ class PriceReports:
             if self.catalog:
                 import asyncio
                 info = await asyncio.to_thread(self.catalog.search, name)
-                name = (info or {}).get('jp_name') or name
+                if info and info.get('jp_name'):
+                    name = info['jp_name']
+                    candidates = await self.reader.card_products(name, rarity, prefix)
+                    return await self.select_products(request, name, candidates)
             return await self.select(request, name, rarity, prefix)
         if key not in self.sessions:
             return None
@@ -77,8 +80,6 @@ class PriceReports:
     async def select(self, request, name, rarity=None, prefix=None, *, force_choice=False, exact_rarity=False):
         """直接查询 Cardrush 候选；不依赖其他站点的商品列表或版本编号。"""
         from sothis_bot.features.cardrush.parsing import RARITY_MAPPING
-        key, now = request.session, self.clock()
-        self.sessions.pop(key, None)
         rarities = expand_rarity_to_jp_list(rarity) if rarity else None
         if rarity and exact_rarity:
             rarities = [jp for jp, en in RARITY_MAPPING.items() if en.upper() == rarity.upper()]
@@ -87,6 +88,11 @@ class PriceReports:
         compatible_name = clean_card_name(name)
         if not candidates and compatible_name and compatible_name != name:
             candidates = await self.reader.search_prices(compatible_name, rarities, prefix, self.selection_limit + 1)
+        return await self.select_products(request, name, candidates, force_choice=force_choice)
+
+    async def select_products(self, request, name, candidates, *, force_choice=False):
+        key, now = request.session, self.clock()
+        self.sessions.pop(key, None)
         if not candidates:
             return Result(wording('price_history.price_reports_4c833bfa', '暂无 {name} 的价格历史记录。', {'name': name}))
         if len(candidates) > self.selection_limit:

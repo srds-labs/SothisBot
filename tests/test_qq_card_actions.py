@@ -3,7 +3,6 @@ from sothis_bot.qq_official.output_templates import notice_text
 HINT_MD = notice_text('common.card_name_hint', markdown=True)
 import asyncio
 import copy
-from decimal import Decimal
 import hashlib
 import io
 from pathlib import Path
@@ -21,8 +20,6 @@ from sothis_bot.qq_official.card_actions import CardActions, card_message, escap
 from sothis_bot.qq_official.config import PilotConfig
 from sothis_bot.qq_official.delivery import ReplyPager
 from sothis_bot.qq_official.prices import PriceQueries, IsolatedVersionCache
-from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
-from sothis_bot.features.card_prices.service import Comparison
 from sothis_bot.features.cardrush.models import PriceSnapshot
 from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
 from sothis_bot.services import card_art
@@ -191,9 +188,8 @@ class PriceTests(unittest.IsolatedAsyncioTestCase):
             if name == 'first':
                 entered.set()
                 await first.wait()
-            return [CardVersion(1, 'A-1', 'N', name)]
-        backend = PriceQueries(Mock(), Mock(), None)
-        backend.comparison = Mock(versions=versions)
+            return [PriceSnapshot(1, name, 'ノーマル', 'A-1', 200, '2026-12-23')]
+        backend = PriceQueries(Mock(card_products=versions))
         old = asyncio.create_task(backend.start({'jp_name':'first'}, 'u'))
         await entered.wait()
         await backend.start({'jp_name':'second'}, 'u')
@@ -202,10 +198,8 @@ class PriceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(backend.sessions['u'][1], 'second')
 
     async def test_price_button_command_and_next_message_reach_real_backend(self):
-        backend = PriceQueries(Mock(), Mock(), None)
-        version = CardVersion(1, 'A-1', 'N', INFO['jp_name'])
-        backend.comparison = Mock(versions=AsyncMock(return_value=[version]),
-            compare=AsyncMock(return_value=[Comparison(version, JhsPrice(1, Decimal('2'), None, None), ())]))
+        version = PriceSnapshot(1, INFO['jp_name'], 'ノーマル', 'A-1', 200, '2026-12-23')
+        backend = PriceQueries(Mock(card_products=AsyncMock(return_value=[version])))
         catalog = Mock()
         catalog.search.return_value = INFO
         actions = CardActions(catalog, price_backend=backend)
@@ -216,39 +210,36 @@ class PriceTests(unittest.IsolatedAsyncioTestCase):
         source = event()
         source.id = 'synthetic-selection'
         await actions.handle('1', '', CONFIG, client, source, pager)
-        self.assertIn('**2.00 元**', client._request.call_args.args[0].json['markdown']['content'])
+        self.assertIn('**200 円**', client._request.call_args.args[0].json['markdown']['content'])
         self.assertNotIn(HINT, client._request.call_args.args[0].json['markdown']['content'])
         self.assertEqual(client._request.call_args.args[0].json['markdown']['content'].count(HINT), 0)
         catalog.search.assert_called_once_with('14558127', fuzzy=True)
 
     async def test_rarity_currency_exact_version_and_expiry(self):
         clock = [0]
-        jhs, rush = Mock(), Mock()
-        jhs.versions = AsyncMock(return_value=[CardVersion(1, 'ABC-001', 'N', INFO['jp_name'])])
-        jhs.prices = AsyncMock(return_value={1: JhsPrice(1, Decimal('1.20'), Decimal('1.50'), None)})
-        rush.search_prices = AsyncMock(return_value=[PriceSnapshot(7, INFO['jp_name'], 'ノーマル', 'ABC-001', 200, '2026-10-13'),
-            PriceSnapshot(8, 'wrong-card', 'ノーマル', 'ABC-001', 9999, '2026-10-13')])
-        backend = PriceQueries(jhs, rush, None, clock=lambda: clock[0])
+        version = PriceSnapshot(7, INFO['jp_name'], 'ノーマル', 'ABC-001', 200, '2026-10-13')
+        rush = Mock(card_products=AsyncMock(return_value=[version]))
+        backend = PriceQueries(rush, clock=lambda: clock[0])
         self.assertNotIn('ABC-001', await backend.start(INFO, 'only-user'))
         self.assertEqual(backend.selection_options('only-user'), (1, ('N',)))
         self.assertIn('请先发送', await backend.choose('1', 'other'))
         result = await backend.choose('1', 'only-user')
-        self.assertIn('1.20 元', result)
+        self.assertNotIn(' 元', result)
         self.assertIn('200 円', result)
-        self.assertNotIn('9999', result)
+        self.assertEqual(result.products, (version,))
         await backend.start(INFO, 'only-user')
         clock[0] = 181
         self.assertIn('已过期', await backend.choose('1', 'only-user'))
         self.assertFalse(backend.active('only-user'))
 
-    async def test_japanese_mode_cancel_and_invalid_choice(self):
-        backend = PriceQueries(Mock(), Mock(), None)
-        version = CardVersion(1, 'A-1', 'SR', INFO['jp_name'])
-        backend.comparison = Mock(versions=AsyncMock(return_value=[version]), compare=AsyncMock(return_value=[Comparison(version, None, ())]))
-        await backend.start(INFO, 'u', japanese=True)
+    async def test_cardrush_cancel_and_invalid_choice(self):
+        version = PriceSnapshot(1, INFO['jp_name'], 'スーパー', 'A-1', 200, '2026-12-23')
+        backend = PriceQueries(Mock(card_products=AsyncMock(return_value=[version])))
+        await backend.start(INFO, 'u')
         self.assertIn('请回复', await backend.choose('bogus', 'u'))
-        self.assertIn('日版最低价', await backend.choose('SR', 'u'))
-        backend.comparison.compare.assert_awaited_once_with(INFO['jp_name'], [version], japanese=True)
+        quote = await backend.choose('sr', 'u')
+        self.assertIn('200 円', quote)
+        self.assertNotIn('日版最低价', quote)
         await backend.start(INFO, 'u')
         self.assertIn('已取消', await backend.choose('取消', 'u'))
 

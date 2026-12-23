@@ -10,7 +10,6 @@ def test_official_quote_to_cardrush_choices_independent_of_jhs_versions(catalog)
     script = r'''
 import asyncio,sys
 from pathlib import Path
-from decimal import Decimal
 from unittest.mock import AsyncMock,Mock
 sys.path.insert(0,'tests')
 import nonebot
@@ -22,8 +21,6 @@ from sothis_bot.qq_official.prices import PriceQueries
 from sothis_bot.qq_official.media import NamedFileBot
 from sothis_bot.services.price_reports import PriceReports
 from sothis_bot.services.card_catalog import CardCatalog
-from sothis_bot.features.card_prices.models import CardVersion,JhsPrice
-from sothis_bot.features.card_prices.service import Comparison
 from sothis_bot.features.cardrush.models import PriceSnapshot,PricePoint
 from sothis_bot.features.cardrush.reporting import chart
 from test_qq_alias_choices import source,click,messages
@@ -38,14 +35,13 @@ config=PilotConfig('synthetic-app','fake',users=frozenset({'only-user','other'})
 def button_list(payload):return [b for row in payload['keyboard']['content']['rows'] for b in row['buttons']]
 async def run():
  for kind in ['c2c','group','group-no-at']:
-  for total in [1,40]:
-   versions=[CardVersion(i+1,f'BOX-JP00{i+1}','UR',name) for i in range(total)]
+  for total in [3, 64]:
    products=[PriceSnapshot(10,name,'ウルトラ','CR-JP001',800,'2026-11-18'),
              PriceSnapshot(11,name+'(原画)','ウルトラ','CR-JP002',900,'2026-11-18'),
              PriceSnapshot(12,name+'(异画)','ウルトラ','CR-JP002',1000,'2026-11-18')]
-   reader=Mock(search_prices=AsyncMock(return_value=products),get_price_history=AsyncMock(return_value=[PricePoint(500,'2026-11-17'),PricePoint(800,'2026-11-18')]))
-   backend=PriceQueries(None,None,None)
-   backend.comparison=Mock(versions=AsyncMock(return_value=versions),compare=AsyncMock(return_value=[Comparison(v,JhsPrice(v.id,Decimal('3'),None,None),()) for v in versions]))
+   products.extend(PriceSnapshot(i+10,name+'(限定版)','ウルトラ',f'CR-JP{i:03}',1200,'2026-11-18') for i in range(3,total))
+   reader=Mock(card_products=AsyncMock(return_value=products),get_price_history=AsyncMock(return_value=[PricePoint(500,'2026-11-17'),PricePoint(800,'2026-11-18')]))
+   backend=PriceQueries(reader)
    handler=plugin.register(config,queries=Queries(catalog,price_reports=PriceReports(reader,catalog,selection_limit=100)),price_backend=backend).handlers[0].call
    ctl=controllers[-1];client=gallery_transport();client.put_interaction=AsyncMock();seq=0
    async def press(button, actor='only-user'):
@@ -62,24 +58,26 @@ async def run():
    quote=await press(button_list(messages(client)[-1].json)[0])
    assert len(messages(client))==before_quote+1
    assert quote['markdown']['content'].count(f'## {name} | UR')==1
-   assert quote['markdown']['content'].count('### BOX-JP')==total
-   if total==40:assert len(quote['markdown']['content'])>2800
+   assert quote['markdown']['content'].count('### CR-JP')==total
+   if total==64:assert len(quote['markdown']['content'])>2800
    assert '罕贵度：' not in quote['markdown']['content']
-   assert f'## {name} | UR' in quote['markdown']['content'] and '### BOX-JP001' in quote['markdown']['content']
+   assert f'## {name} | UR' in quote['markdown']['content'] and '### CR-JP001' in quote['markdown']['content']
+   assert 'CR-JP002 | '+name+'(异画)' in quote['markdown']['content']
+   assert '集换' not in quote['markdown']['content']
+   reader.card_products.return_value=[]
    curve_button=button_list(quote)[0]
    assert curve_button['render_data']['label']=='卡价曲线'
    actor='other' if kind!='c2c' else 'only-user'
    result=await press(curve_button,actor)
-   assert [b['render_data']['label'] for b in button_list(result)]==['1. CR-JP001','2. CR-JP002','3. CR-JP002']
+   assert [b['render_data']['label'] for b in button_list(result)][:3]==['1. CR-JP001','2. CR-JP002','3. CR-JP002']
+   assert len(button_list(result)) == (3 if total==3 else 9)
    menu=result['markdown']['content']
    assert f'## {name} | UR' in menu and f'{name}(异画) | CR-JP002' in menu
    assert menu.count('UR')==1 and '·' not in menu
    assert '**\nCR-JP' not in menu and '**\n1,000 円' in menu
    assert 'BOX-JP' not in menu and 'UR | CR-' not in menu
-   assert reader.search_prices.await_args.args[0]==name
-   assert reader.search_prices.await_args.args[2] is None
    result=await press(button_list(result)[2],actor)
-   reader.search_prices.assert_awaited_once()
+   reader.card_products.assert_awaited_once_with(name,None,None)
    reader.get_price_history.assert_awaited_once_with(12)
    content=result['markdown']['content']
    assert f'## {name}(异画) | UR' in content and '### CR-JP002' in content
@@ -87,15 +85,13 @@ async def run():
    assert content.count('qqbot-media://')==1 and content.index('最近买取价')<content.index('qqbot-media://')
    assert '添加别名' not in content and result['msg_type']==2
    # Cardrush 无记录时不退回集换社版本猜测。
-   reader.search_prices.return_value=[]
    incoming=source(kind);incoming.id='new-quote';incoming.content='卡价 1234'
    await handler(client,incoming)
-   quote=await press(button_list(messages(client)[-1].json)[0])
-   result=await press(button_list(quote)[0])
-   assert result['content']==f'暂无 {name} 的价格历史记录。'
+   result=messages(client)[-1].json
+   assert 'Cardrush 暂无匹配版本' in result['content'] and 'keyboard' not in result
    assert reader.get_price_history.await_count==1
    # 只有一个 Cardrush 版本时，按钮直接返回曲线，不发送选择菜单。
-   reader.search_prices.return_value=products[:1]
+   reader.card_products.return_value=products[:1]
    incoming=source(kind);incoming.id='single-quote';incoming.content='卡价 1234'
    await handler(client,incoming)
    quote=await press(button_list(messages(client)[-1].json)[0])
@@ -108,7 +104,7 @@ async def run():
    reader.get_price_history.assert_awaited_with(10)
    # 手动曲线查询九个版本，最后一项仍能从下一页到达。
    all_products=[PriceSnapshot(i+30,name,'ウルトラ',f'MANY-JP{i:03}',800,'2026-11-18') for i in range(9)]
-   reader.search_prices.return_value=all_products
+   reader.card_products.return_value=all_products
    incoming=source(kind);incoming.id='manual-curve';incoming.content='卡价曲线 1234'
    await handler(client,incoming)
    menu=messages(client)[-1].json
@@ -160,11 +156,11 @@ def test_unknown_expired_or_foreign_curve_target_never_queries_history():
     from test_qq_alias_choices import source
     from sothis_bot.features.card_prices.models import CardVersion
     async def run():
-        reports=Mock(select=AsyncMock(),sessions={});clock=[0]
+        reports=Mock(select_products=AsyncMock(),sessions={});clock=[0]
         nav=HistoryButtons(reports,Mock(),clock=lambda:clock[0])
         bot=SimpleNamespace(self_id='synthetic-app',interaction=object())
         incoming=source('group');req=request_from_event(bot,incoming)
-        command=nav.bind(bot,incoming,'search',('UR',),'card')
+        command=nav.bind(bot,incoming,'quote',('UR',),'card')
         _,token=command.split()
         for scenario in ['unknown','foreign','expired','typed']:
             event=source('group');value=token
@@ -173,7 +169,7 @@ def test_unknown_expired_or_foreign_curve_target_never_queries_history():
             if scenario=='expired':clock[0]=601
             if scenario=='typed':clock[0]=0;bot.interaction=None
             assert await nav.handle(bot,event,req,'卡价曲线图',value)
-        reports.select.assert_not_awaited()
+        reports.select_products.assert_not_awaited()
     asyncio.run(run())
 
 
@@ -237,8 +233,11 @@ def test_history_button_finds_punctuation_free_cardrush_name(tmp_path, monkeypat
         nav = HistoryButtons(reports, delivery)
         bot = SimpleNamespace(self_id='synthetic-app', interaction=object())
         event = source('c2c')
-        quote = SimpleNamespace(mode='markdown', name='カプシー★ヤミーウェイ', comparisons=[
-            SimpleNamespace(version=SimpleNamespace(rarity='PSER', game_sub_key='ocg'))])
+        from sothis_bot.qq_official.prices import PriceQueries
+        backend = PriceQueries(reports.reader)
+        await backend.start({'jp_name': 'カプシー★ヤミーウェイ'}, 'user')
+        quote = await backend.choose('PSER', 'user')
+        assert [item.product_id for item in quote.products] == [99100]
         keyboard = nav.quote_keyboard(bot, event, quote)
         button = keyboard.data['keyboard'].model_dump()['content']['rows'][0]['buttons'][0]
         command, token = button['action']['data'].split()

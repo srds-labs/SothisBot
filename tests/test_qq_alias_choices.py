@@ -49,7 +49,7 @@ def click(button, kind='c2c', **updates):
 @pytest.mark.parametrize('command,argument,expected', [
     ('效果查询', '小龙', '效果 00001234'), ('查卡图', '小龙', '卡图 00001234'),
     ('卡密', '小龙', '卡密 00001234'), ('共界计算', '小龙', '共界计算 00001234'),
-    ('日版卡价查询', '小龙 UR LOB', '日版价格查询 00001234 UR LOB'),
+    ('卡价查询', '小龙 UR LOB', '卡价 00001234 UR LOB'),
 ])
 def test_choice_uses_chinese_names_and_preserves_query_without_ack_text(catalog, kind, command, argument, expected):
     async def run():

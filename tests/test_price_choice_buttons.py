@@ -1,12 +1,10 @@
 """群/私聊效果按钮一致，卡价罕贵按钮绑定当次查询与原会话。"""
 import asyncio
-from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
-from sothis_bot.features.card_prices.service import Comparison
+from sothis_bot.features.cardrush.models import PriceSnapshot
 from sothis_bot.qq_official.card_actions import CardActions
 from sothis_bot.qq_official.callbacks import CallbackController
 from sothis_bot.qq_official.commands import parse_command
@@ -42,9 +40,9 @@ def test_effect_buttons_are_available_in_both_chats_and_last_long_page(kind, len
 def test_old_rarity_button_cannot_select_current_query(change):
     async def run():
         clock = [0]
-        backend = PriceQueries(None, None, None, clock=lambda: clock[0])
-        backend.comparison = Mock(versions=AsyncMock(return_value=[CardVersion(1, 'BOX-001', 'UR')]),
-                                  compare=AsyncMock())
+        product = PriceSnapshot(1, INFO['jp_name'], 'ウルトラ', 'BOX-001', 200, '2026-12-23')
+        reader = Mock(card_products=AsyncMock(return_value=[product]))
+        backend = PriceQueries(reader, clock=lambda: clock[0])
         await backend.start(INFO, 'owner')
         generation, _ = backend.selection_options('owner')
         if change == 'new-query':
@@ -55,7 +53,9 @@ def test_old_rarity_button_cannot_select_current_query(change):
             clock[0] = 181
         assert await backend.choose('1', 'other' if change == 'other-session' else 'owner',
                                     expected_generation=generation) == ''
-        backend.comparison.compare.assert_not_awaited()
+        assert reader.card_products.await_count == (2 if change == 'new-query' else 1)
+        if change != 'cancel':
+            assert 'owner' in backend.sessions
         if change == 'new-query':
             assert backend.sessions['owner'][1] == 'another card'
     asyncio.run(run())
@@ -64,10 +64,8 @@ def test_old_rarity_button_cannot_select_current_query(change):
 def test_plain_text_rarity_selection_still_supports_manual_choice():
     from sothis_bot.qq_official.output_templates import default, draft
     async def run():
-        backend = PriceQueries(None, None, None)
-        version = CardVersion(1, 'BOX-001', 'UR')
-        backend.comparison = Mock(versions=AsyncMock(return_value=[version]),
-            compare=AsyncMock(return_value=[Comparison(version, None, ())]))
+        product = PriceSnapshot(1, INFO['jp_name'], 'ウルトラ', 'BOX-001', 200, '2026-12-23')
+        backend = PriceQueries(Mock(card_products=AsyncMock(return_value=[product])))
         client = transport()
         action = CardActions(Mock(search=Mock(return_value=INFO)), price_backend=backend)
         spec = default('price.prompt'); spec['mode'] = 'text'
@@ -84,11 +82,10 @@ def test_plain_text_rarity_selection_still_supports_manual_choice():
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group-no-at'])
 def test_rarity_click_returns_price_once_without_alias_notice_or_pack_in_options(kind):
     async def run():
-        versions = [CardVersion(i, 'BOX-00' + str(i), rarity, INFO['jp_name'])
-                    for i, rarity in enumerate(['UR', 'SR'], 1)]
-        backend = PriceQueries(None, None, None)
-        backend.comparison = Mock(versions=AsyncMock(return_value=versions), compare=AsyncMock(
-            side_effect=lambda name, selected, **kw: [Comparison(selected[0], JhsPrice(selected[0].id, Decimal('2'), None, None), ())]))
+        versions = [PriceSnapshot(i, INFO['jp_name'], rarity, 'BOX-00' + str(i), i * 100, '2026-12-23')
+                    for i, rarity in enumerate(['ウルトラ', 'スーパー'], 1)]
+        reader = Mock(card_products=AsyncMock(return_value=versions))
+        backend = PriceQueries(reader)
         client = transport(); client.put_interaction = AsyncMock()
         pager = ReplyPager(now=lambda: NOW)
         action = CardActions(Mock(search=Mock(return_value=INFO)), price_backend=backend)
@@ -108,9 +105,9 @@ def test_rarity_click_returns_price_once_without_alias_notice_or_pack_in_options
         await controller.handle(NamedFileBot(client), event)
         await asyncio.gather(*controller.tasks)
         await controller.handle(NamedFileBot(client), event.model_copy(update={'id': 'duplicate'}))
-        backend.comparison.compare.assert_awaited_once_with(INFO['jp_name'], [versions[1]], japanese=False)
+        reader.card_products.assert_awaited_once_with(INFO['jp_name'], None, None)
         result = messages(client)[-1].json
-        assert '2.00 元' in result['markdown']['content'] and 'BOX-002' in result['markdown']['content']
+        assert '200 円' in result['markdown']['content'] and 'BOX-002' in result['markdown']['content']
         assert '添加别名' not in result['markdown']['content']
         assert len(messages(client)) == 2
     asyncio.run(run())
@@ -122,7 +119,6 @@ def test_plugin_rarity_buttons_paginate_and_reject_foreign_clicks(catalog):
     script = r"""
 import asyncio, sys
 from pathlib import Path
-from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
 sys.path.insert(0, 'tests')
 import nonebot
@@ -133,8 +129,7 @@ from sothis_bot.services.card_catalog import CardCatalog
 from sothis_bot.qq_official.config import PilotConfig
 from sothis_bot.qq_official.prices import PriceQueries
 from sothis_bot.qq_official.media import NamedFileBot
-from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
-from sothis_bot.features.card_prices.service import Comparison
+from sothis_bot.features.cardrush.models import PriceSnapshot
 from test_qq_alias_choices import source, click, messages
 from test_history_markdown import transport
 controllers=[]; factory=plugin.CallbackController
@@ -145,11 +140,9 @@ catalog=CardCatalog(Path(sys.argv[1]))
 config=PilotConfig('synthetic-app','fake',users=frozenset({'only-user','other'}),
                   accept_joined_groups=True,catalog_path=catalog.path)
 async def run():
-    backend=PriceQueries(None,None,None)
     rarities=['CR','GR','HR','N','P','R','SE','SR','UR']
-    versions=[CardVersion(i+1,'BOX-'+str(i),r,'name') for i,r in enumerate(rarities)]
-    backend.comparison=Mock(versions=AsyncMock(return_value=versions),compare=AsyncMock(
-        side_effect=lambda name, selected, **kw:[Comparison(selected[0],JhsPrice(1,Decimal('3'),None,None),())]))
+    versions=[PriceSnapshot(i+1,'name',r,'BOX-'+str(i),300,'2026-12-23') for i,r in enumerate(rarities)]
+    backend=PriceQueries(Mock(card_products=AsyncMock(return_value=versions)))
     handler=plugin.register(config,queries=Queries(catalog),price_backend=backend).handlers[0].call
     ctl=controllers[0]
     for kind in ['c2c','group','group-no-at']:
@@ -174,7 +167,7 @@ async def run():
         await ctl.handle(NamedFileBot(client),click(buttons[0],kind,id=kind+'-select'))
         await asyncio.gather(*ctl.tasks)
         result=messages(client)[-1].json
-        assert '3.00 元' in result['markdown']['content'] and 'BOX-8' in result['markdown']['content']
+        assert '300 円' in result['markdown']['content'] and 'BOX-8' in result['markdown']['content']
         assert '添加别名' not in result['markdown']['content']
         assert len(messages(client))==3
 asyncio.run(run())

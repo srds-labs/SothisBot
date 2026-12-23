@@ -1,4 +1,4 @@
-"""Explicit non-secret service profile plus systemd-managed bridge credential."""
+"""官方 QQ 可选服务配置，卡价只读本地 Cardrush 数据库。"""
 import json
 from importlib.util import find_spec
 from pathlib import Path
@@ -10,7 +10,7 @@ def build_services(home: Path, credential_directory: Path, catalog):
     if not path.is_file():
         return {}  # Existing deployment remains usable before opt-in setup.
     profile = json.loads(path.read_text(encoding='utf-8'))
-    if set(profile) != {'images', 'prices', 'bridge_url', 'cardrush_database'}:
+    if set(profile) - {'bridge_url'} != {'images', 'prices', 'cardrush_database'}:
         raise ValueError('invalid sothis-qq services profile')
     if type(profile['images']) is not bool or type(profile['prices']) is not bool:
         raise ValueError('invalid sothis-qq feature flags')
@@ -21,28 +21,15 @@ def build_services(home: Path, credential_directory: Path, catalog):
         from .card_actions import existing_art_loader
         result['image_loader'] = existing_art_loader
     if profile['prices']:
-        url = urlsplit(profile['bridge_url'])
-        if (url.scheme != 'http' or url.hostname not in {'127.0.0.1', 'localhost', '::1'}
-                or url.username or url.password or url.query or url.fragment or url.path not in {'', '/'}):
-            raise ValueError('bridge must use an explicit loopback URL')
         database = Path(profile['cardrush_database'])
         if not database.is_absolute() or not database.is_file() or catalog is None:
             raise ValueError('read-only price database or catalog unavailable')
-        # Runtime reads only the dedicated systemd credential; no production dotenv.
-        token = (credential_directory / 'sothis-qq-jhs-token').read_text(encoding='utf-8')
-        if len(token) < 32 or token != token.strip() or '\x00' in token:
-            raise ValueError('invalid sothis-qq bridge credential')
-        from sothis_bot.features.card_prices.client import JhsClient
         from sothis_bot.features.cardrush.read_only import ReadOnlyPrices
-        from .prices import IsolatedVersionCache, PriceQueries
+        from .prices import PriceQueries
         reader = ReadOnlyPrices(database)
         with reader._connect() as db:
             db.execute('SELECT product_id,name,rarity,model_number,price,changed_at FROM card_price_history LIMIT 0')
-        cache_path = home / '.local/share/sothis-qq/versions.sqlite3'
-        if cache_path.resolve() in {database.resolve(), Path(catalog.path).resolve()}:
-            raise ValueError('price cache must be isolated')
-        result['price_backend'] = PriceQueries(JhsClient(profile['bridge_url'], token, timeout=60),
-            reader, IsolatedVersionCache(cache_path, catalog))
+        result['price_backend'] = PriceQueries(reader)
     return result
 
 
@@ -100,10 +87,7 @@ def build_migration_queries(home, catalog, *, price_backend=None, config=None, c
         if set(policy) != {'enabled', 'daily_limit'} or type(policy['enabled']) is not bool or type(policy['daily_limit']) is not int or not 1 <= policy['daily_limit'] <= 100:
             raise ValueError('invalid notification policy')
         notifications = Notifications(bus, state, config, **policy)
-        if price_backend:
-            from .jihuanshe_monitor import JhsMonitor
-            notifications.health_monitor = JhsMonitor(price_backend.comparison.jhs, bus,
-                                                       directory / 'jihuanshe-monitor')
+
     async def restart():
         import asyncio
         process = await asyncio.create_subprocess_exec('systemctl', '--user', 'restart', 'sothis-qq.service',
@@ -117,5 +101,5 @@ def build_migration_queries(home, catalog, *, price_backend=None, config=None, c
                    deck_renderer=DeckRenderer(catalog, media.full) if media else None,
                    ruling=partial(conclusion, url='https://ocg-ruling-assistant.vercel.app/api/answer'),
                    state=state, links=LinkParser(), notifications=notifications,
-                   price_reports=PriceReports(price_backend.comparison.cardrush, catalog, selection_limit=100) if price_backend else None,
+                   price_reports=PriceReports(price_backend.cardrush, catalog, selection_limit=100) if price_backend else None,
                    admin=AdminQueries(config, power=power, bus=bus, management=management) if config else None)

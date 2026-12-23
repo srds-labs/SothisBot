@@ -86,7 +86,6 @@ def test_disabled_automatic_parser_and_stale_candidate_are_silent():
 @pytest.mark.parametrize('fails', [False, True])
 def test_old_price_result_is_silent_and_cannot_replace_new_session(fails):
     async def run():
-        queries = PriceQueries(None, None, None)
         entered, release = asyncio.Event(), asyncio.Event()
         async def versions(*args, **kwargs):
             entered.set()
@@ -94,7 +93,7 @@ def test_old_price_result_is_silent_and_cannot_replace_new_session(fails):
             if fails:
                 raise TimeoutError
             return [object()]
-        queries.comparison = SimpleNamespace(versions=versions)
+        queries = PriceQueries(SimpleNamespace(card_products=versions))
         task = asyncio.create_task(queries.start({'jp_name': 'card'}, 'u'))
         await entered.wait()
         queries.cancel('u')

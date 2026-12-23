@@ -143,15 +143,15 @@ def test_gallery_copy_can_move_images_but_cannot_hide_them():
 
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group-no-at'])
 def test_gallery_buttons_query_effect_and_price_without_name_hint(kind):
-    from sothis_bot.features.card_prices.models import CardVersion
+    from sothis_bot.features.cardrush.models import PriceSnapshot
     from sothis_bot.qq_official.commands import parse_command
     from sothis_bot.qq_official.prices import PriceQueries
     from test_qq_alias_choices import source, click, messages
     async def run():
         client = gallery_transport(); client.put_interaction = AsyncMock()
         pager = ReplyPager(now=lambda: NOW)
-        backend = PriceQueries(None, None, None)
-        backend.comparison = Mock(versions=AsyncMock(return_value=[CardVersion(1, 'BOX-001', 'UR', INFO['jp_name'])]))
+        version = PriceSnapshot(1, INFO['jp_name'], 'ウルトラ', 'BOX-001', 100, '2026-12-23')
+        backend = PriceQueries(Mock(card_products=AsyncMock(return_value=[version])))
         actions = CardActions(Mock(search=Mock(return_value=INFO), image_ids=Mock(return_value=[1,2])),
                               image_loader=AsyncMock(side_effect=picture), price_backend=backend)
         async def process(proxy, event):

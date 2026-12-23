@@ -8,21 +8,17 @@ from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupMessageCreateE
 from nonebot.adapters.qq.models import MessageKeyboard
 from sothis_bot.services.card_catalog import AmbiguousCardName
 from sothis_bot.services.card_text import format_card_effect
+from .commands import PRICE_CHOICE
 from .delivery import TEXT_CHARS, context
 from .preview import report
 EFFECT_COMMANDS = {'效果', '效果查询', '游戏王效果'}
 
 class PriceBackend(Protocol):
-    """Implement with injected bridge client and independent cache, never dotenv.
+    """官方 QQ 的 Cardrush 只读查价入口。"""
 
-    The implementation owns 180-second rarity/version sessions keyed by app,
-    C2C user and stable card identifier. It reuses ComparisonService, group_rarities,
-    rarity_prompt and format_comparison. Legacy catalog is read-only; optional
-    version-cache writes must go to an independent sothis-qq database.
-    """
-
-    async def start(self, info: dict, user_id: str) -> str:
+    async def start(self, info: dict, user_id: tuple, *, rarity=None, prefix=None) -> str:
         ...
+
 
 def escape_markdown(value):
     text = str(value or '')
@@ -132,10 +128,10 @@ class CardActions:
                 await self.send_price(bot, event, response, pager)
             return True
         command = {'卡图查询': '卡图', '游戏王卡图': '卡图', '查卡图': '卡图', '查效果': '效果'}.get(command, command)
-        price_commands = {'卡价', '卡价查询', '价格查询', '日版价格查询', '日版卡价查询'}
+        price_commands = {'卡价', '卡价查询', '价格查询'}
         known = EFFECT_COMMANDS | {'卡图'} | price_commands
         if command not in known:
-            if self.price_backend is not None and self.price_backend.active(session) and (not argument) and command.lower() not in {'ping', 'help', 'log', 'status', 'version', 'reload', 'reboot'} and re.fullmatch(r'(?:[0-9]{1,3}|[A-Za-z+]{1,12}|简中|取消|退出)', command):
+            if self.price_backend is not None and self.price_backend.active(session) and (not argument) and command.lower() not in {'ping', 'help', 'log', 'status', 'version', 'reload', 'reboot'} and PRICE_CHOICE.fullmatch(command):
                 try:
                     response = await asyncio.wait_for(self.price_backend.choose(command, session), timeout=95)
                 except TimeoutError:
@@ -175,7 +171,7 @@ class CardActions:
                 if self.price_backend is None:
                     await pager.send(bot, event, present('art.card_actions_4', {}))
                 else:
-                    response = await asyncio.wait_for(self.price_backend.start(info, session, rarity=rarity, prefix=prefix, japanese=command in {'日版价格查询', '日版卡价查询'}), timeout=95)
+                    response = await asyncio.wait_for(self.price_backend.start(info, session, rarity=rarity, prefix=prefix), timeout=95)
                     if getattr(response, 'key', None) == 'price.prompt' and response.mode == 'markdown':
                         selection = self.price_backend.selection_options(session)
                         if selection:

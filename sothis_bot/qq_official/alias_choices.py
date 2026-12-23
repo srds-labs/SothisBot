@@ -21,7 +21,6 @@ COMMANDS = {
     **dict.fromkeys(('卡图', '卡图查询', '游戏王卡图', '查卡图'), '卡图'),
     **dict.fromkeys(('卡密', '卡密查询', '游戏王卡密', '查卡密'), '卡密'),
     **dict.fromkeys(('卡价', '卡价查询', '价格查询'), '卡价'),
-    **dict.fromkeys(('日版价格查询', '日版卡价查询'), '日版价格查询'),
     '共界计算': '共界计算',
 }
 
@@ -61,7 +60,7 @@ class AliasChoices:
         if not canonical or self.catalog is None or not argument or len(argument) > 200:
             return False
         query, suffix = argument, ''
-        if canonical in {'卡价', '日版价格查询'}:
+        if canonical == '卡价':
             from sothis_bot.features.cardrush.parsing import parse_price_query
             query, rarity, prefix = parse_price_query(argument)
             suffix = ''.join(' '+value for value in (rarity, prefix) if value)

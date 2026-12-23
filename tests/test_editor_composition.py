@@ -112,10 +112,10 @@ def test_published_history_order_and_labels_reach_live_service_without_changing_
 
 def test_nested_price_fragments_respect_parent_order_and_escape_dynamic_data(store):
     from sothis_bot.qq_official.price_outputs import rarity_prompt
-    from sothis_bot.features.card_prices.models import CardVersion
+    from sothis_bot.features.cardrush.models import PriceSnapshot
     publish(store,'price.prompt',template='{hint}\n{options}\n{heading}',mode='markdown')
     publish(store,'price.rarity_header',template='**卡名** {name}')
-    text=rarity_prompt('[unsafe](https://example.invalid)',{'UR':[CardVersion(1,'QCCP-JP001','UR','name')]})
+    text=rarity_prompt('[unsafe](https://example.invalid)',{'UR':[PriceSnapshot(1,'name','UR','QCCP-JP001',100,'2026-12-23')]})
     assert text.startswith('请选择罕贵度') and '**卡名**' in text
     assert '](https' not in text and text.mode=='markdown'
 
@@ -157,7 +157,7 @@ def test_nested_daily_heading_and_alternative_price_preview_are_composed(store):
     result = render_example(store, 'price_daily.down', spec)
     assert result['example'] == 'down' and not result['unrepresented']
     assert '**跌价观察**' in result['context']
-    spec = default('price.japanese'); spec['template'] = '日版出品：{value}'
-    result = render_example(store, 'price.japanese', spec)
-    assert result['example'] == 'japanese' and not result['unrepresented']
-    assert '日版出品：' in result['context']
+    spec = default('price.cardrush_missing'); spec['template'] = '暂无日元报价'
+    result = render_example(store, 'price.cardrush_missing', spec)
+    assert result['example'] == 'buyback_missing' and not result['unrepresented']
+    assert '暂无日元报价' in result['context']

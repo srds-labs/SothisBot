@@ -1,8 +1,6 @@
 """正文指令链接只填入固定示例，普通文字不泄漏客户端协议。"""
 import asyncio
 import re
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -38,9 +36,8 @@ def test_notice_is_editable_command_link_only_in_markdown(key):
 def test_multiple_price_blocks_have_no_alias_hint(monkeypatch):
     import sothis_bot.qq_official.prices as prices
     async def run():
-        backend = PriceQueries(None, None, None, clock=lambda: 0)
-        backend.sessions['u'] = (100, 'card', {'UR': []}, False)
-        backend.comparison = SimpleNamespace(compare=AsyncMock(return_value=[]))
+        backend = PriceQueries(None, clock=lambda: 0)
+        backend.sessions['u'] = (100, 'card', {'UR': []})
         monkeypatch.setattr(prices, 'format_comparison', lambda *a, **kw: [
             present('price.result', {'heading': '第一块', 'versions': '价格一'}),
             present('price.result', {'heading': '第二块', 'versions': '价格二'})])

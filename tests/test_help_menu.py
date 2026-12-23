@@ -65,7 +65,8 @@ def test_help_image_and_commands_fit():
 def test_help_lists_official_commands_without_unwanted_footer_notes():
     text = help_text()
     assert "卡组PDF" in text and "首胜查询" in text and "订阅状态" in text
-    for removed in ("查分", "文字帮助", "卡价日报网页", "比赛", "继续", "管理功能", "部分功能依赖", "全量消息"):
+    assert "Cardrush 买取价（日元）" in text
+    for removed in ("日版价格查询", "日版卡价查询", "集换社", "查分", "文字帮助", "卡价日报网页", "比赛", "继续", "管理功能", "部分功能依赖", "全量消息"):
         assert removed not in text
 
 

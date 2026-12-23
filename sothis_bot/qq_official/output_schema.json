@@ -235,16 +235,16 @@
       "commands": [
         "卡价 卡名",
         "卡价查询 卡名",
-        "日版卡价查询 卡名"
+        "价格查询 卡名"
       ],
       "status": "已接入",
-      "implementation": "保留罕贵/版本选择、集换社和 Cardrush 价格展示。",
-      "differences": "默认 Markdown 报价的多个版本合为一条消息，卡名与罕贵度同一行，底部保留卡价曲线按钮。曲线候选直接来自 Cardrush，不按集换社版本逐项映射。普通文字仍按原方式分页。",
-      "qq": "已有私聊查询验证；所有选择及自定义 Markdown 分支待验收。",
+      "implementation": "按 Cardrush 记录选择罕贵度和商品版本，显示日元买取价。",
+      "differences": "同一罕贵度的各版本报价默认合为一条 Markdown 消息，曲线按钮沿用本次报价的商品列表。",
+      "qq": "Cardrush 单源报价待 QQ 客户端验收。",
       "remaining": "无新增待接入命令；QQ 未验证项以上述记录为准。",
       "coverage": "主要回复、引用段落和错误提示分开列出。点击引用段落可编辑内部字样；主要回复可调整段落及变量顺序。查询数值、第三方原文与图片/PDF内部内容仍由原服务生成。",
       "tests": "模板与实际回复调用链、关联段落的组合预览及兼容性回归；QQ 客户端仍需自行验收。",
-      "updated": "2026-11-16",
+      "updated": "2026-12-23",
       "related": [
         {
           "label": "只读查询失败提示",
@@ -277,7 +277,7 @@
           "key": "paging.query_failed"
         }
       ],
-      "reason": "两站商品版本并非一一对应；报价按钮只带卡名和所选罕贵度，随后按 Cardrush 商品选择，不使用集换社编号或原画异画映射。",
+      "reason": "沿用报价中的 Cardrush 商品和筛选条件，同编号的不同画面分别查看曲线。",
       "pending_work": ""
     },
     "price_daily": {
@@ -1238,9 +1238,9 @@
         "versions": "各版本的报价段落"
       },
       "samples": {
-        "body": "【灰流うらら｜UR】\nRC04-JP009\n集换社最低价：12.34 元\n集换价：18.00 元\nCardrush 买取价：1,200 円",
+        "body": "【灰流うらら｜UR】\nRC04-JP009\nCardrush 买取价：1,500 円",
         "heading": "## 灰流うらら | UR\n\n",
-        "versions": "### RC04-JP009\n\n- 集换社最低价：**12.50 元**\n- 集换价：**13.20 元**\n- Cardrush 买取价：**1,500 円**"
+        "versions": "### RC04-JP009\n\n- Cardrush 买取价：**1,500 円**"
       },
       "mode": "markdown",
       "buttons": {},
@@ -1280,9 +1280,6 @@
       "category": "main",
       "note": "这是实际发送的主要回复。可直接修改文字和变量顺序，也可用下方段落的上移/下移调整顺序；点段落名称进入详细编辑。示例不查询真实用户数据。",
       "related_states": [
-        "price.japanese",
-        "price.japanese_unavailable",
-        "price.jhs_unavailable",
         "price.cardrush_unavailable",
         "price.cardrush_missing",
         "price.number_unknown"
@@ -1290,49 +1287,7 @@
       "examples": [
         {
           "id": "regular",
-          "label": "普通卡价：国内价格与买取价"
-        },
-        {
-          "id": "japanese",
-          "label": "日版价格",
-          "nested_parts": {
-            "price.version_block": {
-              "domestic": [
-                {
-                  "key": "price.japanese",
-                  "values": {}
-                }
-              ]
-            }
-          }
-        },
-        {
-          "id": "domestic_unavailable",
-          "label": "国内价格不可用",
-          "nested_parts": {
-            "price.version_block": {
-              "domestic": [
-                {
-                  "key": "price.jhs_unavailable",
-                  "values": {}
-                }
-              ]
-            }
-          }
-        },
-        {
-          "id": "japanese_unavailable",
-          "label": "日版价格不可用",
-          "nested_parts": {
-            "price.version_block": {
-              "domestic": [
-                {
-                  "key": "price.japanese_unavailable",
-                  "values": {}
-                }
-              ]
-            }
-          }
+          "label": "Cardrush 买取价"
         },
         {
           "id": "buyback_unavailable",
@@ -1416,52 +1371,6 @@
         "{version}",
         "### {version}",
         "### {rarity} · {version}"
-      ]
-    },
-    "price.jhs": {
-      "feature": "price",
-      "label": "集换社价格字段",
-      "template": "- 集换社最低价：**{minimum}**\n- 集换价：**{market}**",
-      "fields": {
-        "minimum": "带人民币单位的最低价/无数据",
-        "market": "带人民币单位的参考价/无数据"
-      },
-      "samples": {
-        "minimum": "12.50 元",
-        "market": "13.20 元"
-      },
-      "mode": "text",
-      "buttons": {},
-      "rows": [],
-      "blocks": [],
-      "fragment": true,
-      "preview_root": "price.result",
-      "category": "part",
-      "plain_template": "集换社最低价：{minimum}\n集换价：{market}",
-      "previous_default_templates": [
-        "集换社最低价：{minimum}\n集换价：{market}"
-      ]
-    },
-    "price.japanese": {
-      "feature": "price",
-      "label": "日版报价字段",
-      "template": "- 日版最低价：**{value}**",
-      "fields": {
-        "value": "带人民币单位的合规报价/无数据"
-      },
-      "samples": {
-        "value": "12.34 元"
-      },
-      "mode": "text",
-      "buttons": {},
-      "rows": [],
-      "blocks": [],
-      "fragment": true,
-      "preview_root": "price.result",
-      "category": "part",
-      "plain_template": "日版最低价：{value}",
-      "previous_default_templates": [
-        "日版最低价：{value}"
       ]
     },
     "price.cardrush": {
@@ -1687,8 +1596,8 @@
     },
     "price.prices_2": {
       "feature": "price",
-      "label": "暂时无法获取集换社版本列表，请稍后重试。",
-      "template": "暂时无法获取集换社版本列表，请稍后重试。",
+      "label": "暂时无法读取 Cardrush 报价，请稍后重试。",
+      "template": "暂时无法读取 Cardrush 报价，请稍后重试。",
       "fields": {},
       "samples": {},
       "mode": "text",
@@ -1696,12 +1605,15 @@
       "rows": [],
       "blocks": [],
       "fragment": false,
-      "category": "error"
+      "category": "error",
+      "previous_default_templates": [
+        "暂时无法获取集换社版本列表，请稍后重试。"
+      ]
     },
     "price.prices_4": {
       "feature": "price",
-      "label": "集换社暂无匹配版本，请检查卡名、罕贵或编号。",
-      "template": "集换社暂无匹配版本，请检查卡名、罕贵或编号。",
+      "label": "Cardrush 暂无匹配版本，请检查卡名、罕贵度或卡包编号。",
+      "template": "Cardrush 暂无匹配版本，请检查卡名、罕贵度或卡包编号。",
       "fields": {},
       "samples": {},
       "mode": "text",
@@ -1709,7 +1621,10 @@
       "rows": [],
       "blocks": [],
       "fragment": false,
-      "category": "error"
+      "category": "error",
+      "previous_default_templates": [
+        "集换社暂无匹配版本，请检查卡名、罕贵或编号。"
+      ]
     },
     "price.prices_5": {
       "feature": "price",
@@ -2025,34 +1940,6 @@
       "rows": [],
       "blocks": [],
       "fragment": false,
-      "category": "error"
-    },
-    "price.jhs_unavailable": {
-      "feature": "price",
-      "label": "集换社 · jhs_unavailable",
-      "template": "集换社：暂时不可用",
-      "mode": "text",
-      "fields": {},
-      "samples": {},
-      "buttons": {},
-      "rows": [],
-      "blocks": [],
-      "fragment": true,
-      "preview_root": "price.result",
-      "category": "error"
-    },
-    "price.japanese_unavailable": {
-      "feature": "price",
-      "label": "日版最低价 · japanese_unavailable",
-      "template": "日版最低价：暂时不可用",
-      "mode": "text",
-      "fields": {},
-      "samples": {},
-      "buttons": {},
-      "rows": [],
-      "blocks": [],
-      "fragment": true,
-      "preview_root": "price.result",
       "category": "error"
     },
     "price.number_unknown": {
@@ -3673,15 +3560,18 @@
     },
     "price_history.availability_4049e29c": {
       "feature": "price_history",
-      "label": "该卡价历史/日报功能尚未完成官方入口迁移；卡价、卡价查询和日版卡价查询可继续使用。",
-      "template": "该卡价历史/日报功能尚未完成官方入口迁移；卡价、卡价查询和日版卡价查询可继续使用。",
+      "label": "该卡价历史或日报功能暂不可用。",
+      "template": "该卡价历史或日报功能暂不可用。",
       "fields": {},
       "samples": {},
       "mode": "text",
       "fragment": false,
       "source": "sothis_bot/qq_official/availability.py",
       "note": "命中此场景时返回的回复。",
-      "category": "error"
+      "category": "error",
+      "previous_default_templates": [
+        "该卡价历史/日报功能尚未完成官方入口迁移；卡价、卡价查询和日版卡价查询可继续使用。"
+      ]
     },
     "front_decks.availability_1ddd1afd": {
       "feature": "front_decks",
@@ -5982,16 +5872,14 @@
     },
     "price.version_block": {
       "feature": "price",
-      "label": "单个卡片版本：国内报价与买取价",
-      "template": "{version}\n\n{domestic}\n{buyback}\n\n",
+      "label": "单个卡片版本的买取价",
+      "template": "{version}\n\n{buyback}\n\n",
       "fields": {
         "version": "版本编号段落",
-        "domestic": "国内价格段落",
         "buyback": "Cardrush 买取价段落"
       },
       "samples": {
         "version": "QCCP-JP001",
-        "domestic": "3",
         "buyback": "3"
       },
       "mode": "text",
@@ -6007,21 +5895,6 @@
             }
           ],
           "separator": ""
-        },
-        "domestic": {
-          "label": "国内报价",
-          "items": [
-            {
-              "key": "price.jhs",
-              "values": {}
-            }
-          ],
-          "separator": "",
-          "alternatives": [
-            "price.japanese",
-            "price.jhs_unavailable",
-            "price.japanese_unavailable"
-          ]
         },
         "buyback": {
           "label": "买取报价",
@@ -6040,16 +5913,16 @@
       },
       "blocks": [
         "version",
-        "domestic",
         "buyback"
       ],
       "hidden_fields": [],
       "category": "part",
       "note": "这是实际发送的主要回复。可直接修改文字和变量顺序，也可用下方段落的上移/下移调整顺序；点段落名称进入详细编辑。示例不查询真实用户数据。",
       "preview_root": "price.result",
-      "plain_template": "{version}\n{domestic}\n{buyback}\n\n",
+      "plain_template": "{version}\n{buyback}\n\n",
       "previous_default_templates": [
-        "{version}\n{domestic}\n{buyback}\n\n"
+        "{version}\n{domestic}\n{buyback}\n\n",
+        "{version}\n\n{domestic}\n{buyback}\n\n"
       ]
     },
     "price_history.candidate": {

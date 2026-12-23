@@ -12,7 +12,7 @@ from nonebot.adapters.qq import Message, MessageSegment
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupMessageCreateEvent, GroupAtMessageCreateEvent, InteractionCreateEvent
 from nonebot.adapters.qq.models import MessageKeyboard
 from .preview import report
-COMMAND = re.compile('^(效果|卡图|卡价|卡密|日版价格查询|共界计算) ([0-9]{1,10})(?: (.{1,80}))?$')
+COMMAND = re.compile('^(效果|卡图|卡价|卡密|共界计算) ([0-9]{1,10})(?: (.{1,80}))?$')
 SHARED_CARD_COMMAND = re.compile(r'^(?:效果|卡图|卡价) [0-9]{1,10}(?: [0-9]{1,4})?$')
 PAGE_COMMAND = re.compile(r'^(?:候选页|罕贵页|曲线页) [A-Za-z0-9_-]{24} [0-9]{1,6}$')
 HISTORY_COMMAND = re.compile(r'^卡价曲线图 [A-Za-z0-9_-]{24}$')
@@ -52,7 +52,7 @@ def supported_command(command):
         return True
     if match[1] == '卡图':
         return bool(re.fullmatch(r'[0-9]{1,4}', suffix))
-    if match[1] in {'卡价', '日版价格查询'}:
+    if match[1] == '卡价':
         return bool(re.fullmatch(r'[A-Za-z0-9+\-/]+(?: [A-Za-z0-9+\-/]+)?', suffix))
     return False
 

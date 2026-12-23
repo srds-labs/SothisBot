@@ -1,4 +1,4 @@
-"""简中共享查价入口，隔离分区、价格来源和曲线按钮。"""
+"""保留旧版简中分区测试，官方 QQ 只提供 Cardrush 日元报价。"""
 import asyncio
 from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
@@ -10,7 +10,7 @@ from sothis_bot.features.card_prices.models import CardVersion, JhsPrice
 from sothis_bot.features.card_prices.service import ComparisonService, group_rarities
 from sothis_bot.features.card_prices.simplified import SimplifiedVersions
 from sothis_bot.qq_official.prices import PriceQueries
-from sothis_bot.qq_official.price_history import HistoryButtons
+from sothis_bot.features.cardrush.models import PriceSnapshot
 from sothis_bot.qq_official.commands import is_group_request
 
 NAME = '灰流うらら'
@@ -92,27 +92,21 @@ def test_sc_without_jp_versions_discovers_and_verifies_same_identity():
     asyncio.run(run())
 
 
-def test_sc_quote_is_single_markdown_with_all_versions_and_no_cardrush_or_curve():
-    async def run():
-        jhs = client()
-        cardrush = Mock(search_prices=AsyncMock(return_value=[]))
-        backend = PriceQueries(jhs, cardrush, None)
-        await backend.start({'jp_name': NAME, 'cn_name': '灰流丽'}, 'user')
-        assert backend.selection_options('user')[1] == ('PSER', '简中')
-        quote = await backend.choose('简中', 'user')
-        assert quote.mode == 'markdown'
-        assert 'N | SD48-SC017' in quote and 'SER | TTP1-SC080' in quote
-        assert quote.count('集换社最低价') == 2 and quote.count('集换价') == 2
-        assert 'Cardrush' not in quote and '数据库暂无' not in quote
-        cardrush.search_prices.assert_not_awaited()
-        jhs.prices.assert_awaited_once_with([143689, 140802], game_sub_key='sc')
-        assert HistoryButtons(Mock(), Mock()).quote_keyboard(None, None, quote) is None
-        assert is_group_request('简中', price_active=True)
-        assert not is_group_request('简中')
-        # 专门的日版在售查询不提供简中入口。
-        await backend.start({'jp_name': NAME}, 'user', japanese=True)
-        assert backend.selection_options('user')[1] == ('PSER',)
-    asyncio.run(run())
+def test_official_prices_never_offer_simplified_or_accept_removed_commands():
+    from sothis_bot.qq_official.alias_choices import COMMANDS
+    from sothis_bot.qq_official.callbacks import supported_command
+    for command in ('日版价格查询', '日版卡价查询'):
+        assert not is_group_request(command + ' 灰流丽')
+        assert command not in COMMANDS
+        assert not supported_command(command + ' 14558127')
+    assert not is_group_request('简中', price_active=True)
+    assert not is_group_request('简中')
+    assert not is_group_request('12345678', price_active=True)
+    for rarity in ('20SER', '10000ser', 'PSER-OF', 'SER-SRV'):
+        assert is_group_request(rarity, price_active=True)
+    for command in ('卡价', '价格查询', '卡价查询'):
+        assert is_group_request(command + ' 灰流丽')
+        assert COMMANDS[command] == '卡价'
 
 
 def test_sc_price_requests_keep_partition_across_batches_and_validate_id_set():
@@ -132,7 +126,7 @@ def test_sc_price_requests_keep_partition_across_batches_and_validate_id_set():
 
 @pytest.mark.parametrize('kind', ['c2c', 'group', 'group-no-at'])
 @pytest.mark.parametrize('manual', [False, True])
-def test_sc_button_or_manual_choice_sends_all_versions_in_one_reply(kind, manual):
+def test_only_cardrush_button_or_manual_choice_sends_all_versions_in_one_reply(kind, manual):
     from sothis_bot.qq_official.card_actions import CardActions
     from sothis_bot.qq_official.callbacks import CallbackController
     from sothis_bot.qq_official.commands import parse_command
@@ -143,7 +137,8 @@ def test_sc_button_or_manual_choice_sends_all_versions_in_one_reply(kind, manual
     from test_history_markdown import transport
 
     async def run():
-        backend = PriceQueries(client(), Mock(search_prices=AsyncMock(return_value=[])), None)
+        products = [PriceSnapshot(i, NAME, 'ウルトラ', f'BOX-JP00{i}', 100*i, '2026-12-23') for i in (1, 2)]
+        backend = PriceQueries(Mock(card_products=AsyncMock(return_value=products)))
         action = CardActions(Mock(search=Mock(return_value={'jp_name': NAME, 'cn_name': '灰流丽'})), price_backend=backend)
         pager = ReplyPager(now=lambda: NOW)
         client_bot = transport(); client_bot.put_interaction = AsyncMock()
@@ -154,10 +149,12 @@ def test_sc_button_or_manual_choice_sends_all_versions_in_one_reply(kind, manual
         event = source(kind)
         await action.handle('卡价', '灰流丽', CONFIG, ctl.wrap(NamedFileBot(client_bot), event), event, pager)
         buttons = [b for row in messages(client_bot)[-1].json['keyboard']['content']['rows'] for b in row['buttons']]
-        button = next(b for b in buttons if b['render_data']['label'] == '简中')
+        assert [b['render_data']['label'] for b in buttons] == ['UR']
+        button = buttons[0]
         if manual:
             event = source(kind); event.id = 'manual-sc'
-            assert await action.handle('简中', '', CONFIG, NamedFileBot(client_bot), event, pager)
+            assert not await action.handle('简中', '', CONFIG, NamedFileBot(client_bot), event, pager)
+            assert await action.handle('UR', '', CONFIG, NamedFileBot(client_bot), event, pager)
         else:
             await ctl.handle(NamedFileBot(client_bot), click(button, kind))
             await asyncio.gather(*ctl.tasks)
@@ -165,7 +162,69 @@ def test_sc_button_or_manual_choice_sends_all_versions_in_one_reply(kind, manual
         assert len(sent) == 2
         result = sent[-1].json
         assert result['msg_type'] == 2
-        assert 'SD48-SC017' in result['markdown']['content'] and 'TTP1-SC080' in result['markdown']['content']
-        assert 'Cardrush' not in result['markdown']['content'] and 'keyboard' not in result
+        assert 'BOX-JP001' in result['markdown']['content'] and 'BOX-JP002' in result['markdown']['content']
+        assert result['markdown']['content'].count('Cardrush 买取价') == 2 and 'keyboard' not in result
+        assert '集换' not in result['markdown']['content'] and ' 元' not in result['markdown']['content']
         assert not pager.pending
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('legacy_profile', [False, True])
+def test_official_price_runtime_needs_only_cardrush(tmp_path, monkeypatch, legacy_profile):
+    import json
+    import sqlite3
+    from support.sqlite import unchanged_database
+    from sothis_bot.qq_official.runtime_services import build_services
+    from sothis_bot.features.cardrush.errors import CardrushRepositoryError
+
+    path = tmp_path / 'history.db'
+    with sqlite3.connect(path) as db:
+        db.execute('CREATE TABLE card_price_history(id INTEGER PRIMARY KEY,product_id INTEGER,name TEXT,rarity TEXT,model_number TEXT,price INTEGER,changed_at TEXT)')
+        db.executemany('INSERT INTO card_price_history VALUES(?,?,?,?,?,?,?)', [
+            (1, 10, NAME+'(立ち)', 'プリズマティックシークレット', 'PAC1-JP016', 9999, '2026-12-21'),
+            (2, 10, NAME+'(立ち)', 'プリズマティックシークレット', 'PAC1-JP016', 500, '2026-12-22'),
+            (3, 11, '[新]'+NAME+'(座り)', 'プリズマティックシークレット', 'PAC1-JP016', 700, '2026-12-22'),
+            (4, 12, NAME, 'OFプリズマティックシークレット', 'PAC1-JP016', 900, '2026-12-22'),
+            (5, 13, NAME, 'プリズマティックシークレット', 'PAC10-JP016', 150, '2026-12-22'),
+            (6, 14, NAME+'ガール', 'ウルトラ', 'PAC1-JP016', 9999, '2026-12-22'),
+            (7, 15, NAME, 'スーパー', 'RD/TEST-JP001', 9999, '2026-12-22'),
+            (8, 16, NAME, 'ノーマル', 'XYZ-JP001', 0, '2026-12-22'),
+            (9, 17, '増殖するG', '20thシークレット', 'TEST-JP001', 300, '2026-12-22'),
+            (10, 18, '増殖するＧ', 'ゴールド', 'TEST-JP002', 400, '2026-12-22'),
+            (11, 19, NAME, 'スーパー', 'TEST-SC001', 200, '2026-12-22'),
+            (12, 20, NAME+'(英語表記)', 'スーパー', 'GBI-001', 200, '2026-12-22'),
+            (13, 21, NAME, 'スーパー', 'TEST-EN001', 200, '2026-12-22'),
+            (14, 22, NAME, 'スーパー', 'TEST-JP002', 200, '2026-12-21'),
+            (15, 22, '別のカード', 'スーパー', 'TEST-JP002', 300, '2026-12-22'),
+        ])
+    db.close()
+    config = tmp_path / '.config/sothis-qq/services.json'
+    config.parent.mkdir(parents=True)
+    profile = dict(images=False, prices=True, cardrush_database=str(path))
+    if legacy_profile:
+        profile['bridge_url'] = 'unused'
+    config.write_text(json.dumps(profile))
+
+    async def run():
+        backend = build_services(tmp_path, tmp_path / 'absent', Mock())['price_backend']
+        info = {'jp_name': NAME, 'catalog_id': 123}
+        await backend.start(info, 'u')
+        assert backend.selection_options('u')[1] == ('PSER', 'PSER-OF')
+        await backend.start(info, 'u', rarity='PSER', prefix='PAC1')
+        assert backend.selection_options('u')[1] == ('PSER',)
+        quote = await backend.choose('PSER', 'u')
+        assert [(p.product_id, p.price) for p in quote.products] == [(11, 700), (10, 500)]
+        assert '立ち' in quote and '座り' in quote and quote.count('PAC1-JP016') == 2
+        assert '9999' not in quote and '集换' not in quote and ' 元' not in quote
+        await backend.start({'jp_name': '増殖するＧ'}, 'u')
+        assert set(backend.selection_options('u')[1]) == {'20SER', 'ゴールド'}
+        assert '300 円' in await backend.choose('20ser', 'u')
+        assert '暂无匹配版本' in await backend.start({'jp_name': '★'}, 'u')
+        assert not backend.active('u')
+        backend.cardrush.card_products = AsyncMock(side_effect=CardrushRepositoryError('unavailable'))
+        error = await backend.start(info, 'u')
+        assert 'Cardrush' in error and '集换' not in error and not backend.active('u')
+        assert not (tmp_path / '.local/share/sothis-qq/versions.sqlite3').exists()
+
+    with unchanged_database(path, monkeypatch):
+        asyncio.run(run())

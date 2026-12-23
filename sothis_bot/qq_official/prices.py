@@ -1,4 +1,4 @@
-"""Existing price semantics with isolated sothis-qq sessions and version cache."""
+"""官方 QQ 按会话保存 Cardrush 商品快照，选择罕贵后只返回本次查询中的版本。"""
 from .output_templates import present, Output
 from .price_outputs import format_comparison, rarity_prompt
 import asyncio
@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 import sqlite3
 import time
-from sothis_bot.features.card_prices.client import JhsUnavailable
+from sothis_bot.features.cardrush.errors import CardrushRepositoryError
 from sothis_bot.features.card_prices.models import CardVersion, normalized
-from sothis_bot.features.card_prices.service import ComparisonService, group_rarities
+from sothis_bot.features.cardrush.parsing import rarity_jp_to_en
 from sothis_bot.features.card_prices.version_catalog import VersionCatalog
 
 class IsolatedVersionCache(VersionCatalog):
@@ -60,14 +60,14 @@ class IsolatedVersionCache(VersionCatalog):
 class PriceQuote(Output):
     def __new__(cls, text, mode, name, rows):
         value = super().__new__(cls, text, 'price.result', mode)
-        value.name, value.comparisons = name, tuple(rows)
+        value.name, value.products = name, tuple(rows)
         return value
 
 
 class PriceQueries:
 
-    def __init__(self, jhs, cardrush, cache, *, clock=time.monotonic):
-        self.comparison = ComparisonService(jhs, cardrush, cache)
+    def __init__(self, cardrush, *, clock=time.monotonic):
+        self.cardrush = cardrush
         self.clock = clock
         self.sessions = {}
         self.generations = {}
@@ -85,18 +85,16 @@ class PriceQueries:
         self.sessions.pop(user_id, None)
         self.generations[user_id] = self.generations.get(user_id, 0) + 1
 
-    async def start(self, info, user_id, *, rarity=None, prefix=None, japanese=False):
+    async def start(self, info, user_id, *, rarity=None, prefix=None):
         self.sessions.pop(user_id, None)
         generation = self.generations.get(user_id, 0) + 1
         self.generations[user_id] = generation
         name = info.get('jp_name')
         if not name:
             return present('price.prices_1', {})
-        aliases = tuple((str(info[k]) for k in ('cn_name', 'sc_name', 'md_name', 'nwbbs_n', 'cnocg_n') if info.get(k)))
         try:
-            versions = await asyncio.wait_for(self.comparison.versions(name, rarity, prefix, aliases,
-                catalog_id=info.get('catalog_id'), include_simplified=not japanese), timeout=90)
-        except (JhsUnavailable, TimeoutError):
+            versions = await asyncio.wait_for(self.cardrush.card_products(name, rarity, prefix), timeout=10)
+        except (CardrushRepositoryError, TimeoutError):
             if self.generations.get(user_id) != generation:
                 return ''
             return present('price.prices_2', {})
@@ -104,8 +102,11 @@ class PriceQueries:
             return ''
         if not versions:
             return present('price.prices_4', {})
-        groups = group_rarities(versions)
-        self.sessions[user_id] = (self.clock() + 180, name, groups, japanese)
+        groups = {}
+        for product in versions:
+            groups.setdefault(rarity_jp_to_en(product.rarity or ''), []).append(product)
+        groups = dict(sorted(groups.items()))
+        self.sessions[user_id] = (self.clock() + 180, name, groups)
         return rarity_prompt(name, groups)
 
     async def choose(self, value, user_id, *, expected_generation=None):
@@ -120,11 +121,11 @@ class PriceQueries:
         if value.casefold() in {'取消', '退出', 'cancel'}:
             self.sessions.pop(user_id, None)
             return present('price.prices_6', {})
-        expires, name, groups, japanese = state
+        expires, name, groups = state
         if self.clock() > expires:
             self.sessions.pop(user_id, None)
             return present('price.prices_7', {})
-        rarity = value.upper()
+        rarity = next((key for key in groups if key.casefold() == value.casefold()), None)
         if value.isascii() and value.isdigit():
             index = int(value) - 1
             rarity = list(groups)[index] if 0 <= index < len(groups) else ''
@@ -132,8 +133,8 @@ class PriceQueries:
             return present('price.prices_8', {'value1': f'{len(groups)}'})
         self.sessions.pop(user_id, None)
         try:
-            rows = await asyncio.wait_for(self.comparison.compare(name, groups[rarity], japanese=japanese), timeout=90)
-            pages = format_comparison(name, rarity, rows, japanese=japanese)
+            rows = groups[rarity]
+            pages = format_comparison(name, rarity, rows)
             if pages:
                 return PriceQuote('\n\n'.join(pages), pages[0].mode, name, rows)
             return present('price.result', {'body': '', 'heading': '', 'versions': ''})

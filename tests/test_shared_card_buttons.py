@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from sothis_bot.features.card_prices.models import CardVersion
+from sothis_bot.features.cardrush.models import PriceSnapshot
 from sothis_bot.qq_official.card_actions import CardActions, card_message, command_button, output_message
 from sothis_bot.qq_official.callbacks import CallbackController
 from sothis_bot.qq_official.commands import parse_command
@@ -23,8 +23,8 @@ from test_qq_preview import INFO, NOW
 def test_each_group_member_can_query_and_owns_their_price_session(kind, initial, label):
     async def run():
         client = gallery_transport(); client.put_interaction = AsyncMock()
-        backend = PriceQueries(None, None, None)
-        backend.comparison = Mock(versions=AsyncMock(return_value=[CardVersion(1,'BOX','UR',INFO['jp_name'])]))
+        version = PriceSnapshot(1, INFO['jp_name'], 'ウルトラ', 'BOX-001', 100, '2026-12-23')
+        backend = PriceQueries(Mock(card_products=AsyncMock(return_value=[version])))
         action = CardActions(Mock(search=Mock(return_value=INFO), image_ids=Mock(return_value=[1])),
                              image_loader=AsyncMock(side_effect=picture), price_backend=backend)
         pager = ReplyPager(now=lambda: NOW)

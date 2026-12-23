@@ -5,6 +5,7 @@ import re
 from sothis_bot.services.card_catalog import AmbiguousCardName
 from sothis_bot.services.help_menu import help_text, is_help_request
 DECK_URL = 'https://ygo.xyk.one/deck'
+PRICE_CHOICE = re.compile(r'(?:[0-9]{1,3}|[A-Za-z+]{1,12}|[0-9]{1,5}SER|[A-Z]{1,6}-[A-Z]{1,4}|取消|退出)', re.I)
 
 def parse_command(text: str):
     text = text.strip().removeprefix('/').lstrip()
@@ -35,7 +36,7 @@ def is_group_request(text: str, *, price_active=False):
         '添加别名', '删除别名', '查询别名', '别名查询', '别名',
         '效果', '效果查询', '游戏王效果', '查效果',
         '卡图', '卡图查询', '游戏王卡图', '查卡图',
-        '卡价', '卡价查询', '价格查询', '日版价格查询', '日版卡价查询',
+        '卡价', '卡价查询', '价格查询',
         '每日一卡', '共界计算', '首胜查询', '首赢查询',
         '胜率查询', '胜率统计', '裁定查询',
         '生成卡组图片', '卡组图片', '卡组', '卡组PDF',
@@ -46,7 +47,7 @@ def is_group_request(text: str, *, price_active=False):
         or command in CONTROL_COMMANDS or command in Management.COMMANDS
         or re.fullmatch(r'(?:(?:\d{2,4})年)?(?:(?:1[0-2]|[1-9])月)?历史', command)
         or link_target(text) or unavailable_reply(command, text) is not None
-        or (price_active and not argument and re.fullmatch(r'(?:[0-9]{1,3}|[A-Za-z+]{1,12}|简中|取消|退出)', command))
+        or (price_active and not argument and PRICE_CHOICE.fullmatch(command))
     )
 
 def is_download_request(request):

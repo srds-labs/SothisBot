@@ -46,12 +46,11 @@ class HistoryButtons:
         return '卡价曲线图 ' + token
 
     def quote_keyboard(self, bot, event, quote):
-        rows = getattr(quote, 'comparisons', ())
-        if (self.reports is None or not rows or quote.mode != 'markdown'
-                or any(row.version.game_sub_key == 'sc' for row in rows)):
+        products = getattr(quote, 'products', ())
+        if self.reports is None or not products or quote.mode != 'markdown':
             return None
-        # 仅携带卡名和所选罕贵度，不把集换社版本列表当作 Cardrush 候选。
-        command = self.bind(bot, event, 'search', (rows[0].version.rarity,), quote.name, shared=True)
+        # 绑定报价中的商品，保留盒号筛选和同编号异画，避免再次按卡名模糊查询。
+        command = self.bind(bot, event, 'quote', products, quote.name, shared=True)
         button = command_button('price_history', '卡价曲线', command, event.get_user_id(), shared=True)
         return MessageSegment.keyboard(MessageKeyboard.model_validate({'content': {'rows': [{'buttons': [button]}]}}))
 
@@ -86,9 +85,8 @@ class HistoryButtons:
             return True
         self.reports.sessions.pop(request.session, None)
         with using_wording(present):
-            if target.kind == 'search':
-                result = await self.reports.select(request, target.name, target.items[0],
-                    exact_rarity=True)
+            if target.kind == 'quote':
+                result = await self.reports.select_products(request, target.name, target.items)
             else:
                 result = await self.reports.draw(target.items[0])
             try:
