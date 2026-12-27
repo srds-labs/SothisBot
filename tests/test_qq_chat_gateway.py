@@ -152,6 +152,22 @@ def test_quota_exhaustion_never_calls_the_model(tmp_path, monkeypatch):
     asyncio.run(check())
 
 
+def test_continuous_mai_stops_at_daily_limits_and_resumes_next_utc_day(tmp_path, monkeypatch):
+    async def check():
+        async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
+            budget = instance.service.budget
+            now = 86400 * 100 + 3600
+            budget.clock = lambda: now
+            for model in (mai.SOL, mai.MINI):
+                assert budget.reserve(model, 99_900, 100) is not None
+            assert (await local.post(PATH, json=ASK)).status_code == 429
+            assert not sent
+            now += 86_400
+            assert (await local.post(PATH, json=ASK)).status_code == 200
+            assert len(sent) == 1 and calls(budget)[-1][0] == mai.SOL
+    asyncio.run(check())
+
+
 def test_daily_grant_expires_between_reservation_and_dispatch(tmp_path, monkeypatch):
     async def check():
         async with gateway(tmp_path, monkeypatch) as (local, instance, sent):

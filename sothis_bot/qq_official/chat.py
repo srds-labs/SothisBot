@@ -177,14 +177,19 @@ def load_chat(home: Path, credentials: Path, app: str):
         if set(profile) != {'project', 'valid_until', 'pair_digest', 'pair_expires'}:
             raise ValueError
         project = profile['project']
-        valid_until = date.fromisoformat(profile['valid_until'])
         expires = profile['pair_expires']
         if (not re.fullmatch(r'proj_[A-Za-z0-9_-]{1,128}', project)
                 or not re.fullmatch('[a-f0-9]{64}', profile['pair_digest'])
                 or type(expires) not in (float, int) or not math.isfinite(expires)
-                or expires > time.time() + 601
-                or valid_until > _today() + timedelta(days=30)):
+                or expires > time.time() + 601):
             raise ValueError
+        # 只有明确选择长期使用的麦麦配置免于定期续期。旧日期仍按原期限执行。
+        if profile['valid_until'] == 'continuous' and profile['pair_digest'] == '0' * 64 and expires == 0:
+            valid_until = date.max
+        else:
+            valid_until = date.fromisoformat(profile['valid_until'])
+            if valid_until > _today() + timedelta(days=30):
+                raise ValueError
         state = home / '.local/share/sothis-qq'
         # 为估算误差和临界请求保留两组各 10% 的余量。
         budget = ChatBudget(state / 'chat-usage.sqlite3', project, large_limit=225_000, small_limit=2_250_000)

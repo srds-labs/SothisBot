@@ -19,7 +19,9 @@ _DROP_IN = b'[Service]\nLoadCredential=sothis-qq-openai:%h/.config/sothis-qq/cha
 _REMOTE = 'python3 -I ~/sothis-qq/current/scripts/setup_qq_chat.py --install'
 
 
-def _validate_until(valid_until):
+def _validate_until(valid_until, *, maimai=False):
+    if maimai and valid_until == 'continuous':
+        return
     today = datetime.now(timezone.utc).date()
     end = date.fromisoformat(valid_until)
     if end.isoformat() != valid_until or not today <= end <= today + timedelta(days=30):
@@ -29,7 +31,7 @@ def _validate_until(valid_until):
 def _check(data):
     if set(data) != {'project', 'valid_until', 'key', 'pair_digest'}:
         raise ValueError
-    _validate_until(data['valid_until'])
+    _validate_until(data['valid_until'], maimai=data['pair_digest'] == '0' * 64)
     if not re.fullmatch(r'proj_[A-Za-z0-9_-]{1,128}', data['project']):
         raise ValueError
     if not re.fullmatch(r'sk-[A-Za-z0-9_-]{16,512}', data['key']):
@@ -47,14 +49,19 @@ def _prompt(renew=False, *, maimai=False):
             raise ValueError
     print('确认此项目已开启输入输出共享并享有每日赠额，组织余额为正，赠额没有其他占用。')
     print('超额或不在赠额范围内的请求会收费。无法确认免费时，按回车退出。')
-    today = datetime.now(timezone.utc).date()
-    print('下面设置 Sothis 何时自动暂停聊天。无需查询 OpenAI 到期日，复查后可用菜单 4 延长。')
-    until = input(f'已核实可免费使用，输入 1 试到今天结束（{today} UTC），或填截止日 YYYY-MM-DD（最多向后 30 天）> ').strip()
+    if maimai or renew:
+        print('麦麦长期使用无需续期。每天按本机用量限额运行，无法自动核实平台赠额资格。')
+        print('若赠额或共享设置有变化，请及时在后台暂停。')
+    choices = 'Y 长期使用麦麦，' if maimai or renew else ''
+    until = input(f'已核实可免费使用，输入 {choices}1 仅限今天，或填截止日 YYYY-MM-DD（UTC，最多向后 30 天）> ').strip()
     if not until:
         return None
     if until == '1':
-        until = today.isoformat()
-    _validate_until(until)
+        until = datetime.now(timezone.utc).date().isoformat()
+    elif until.lower() == 'y' and (maimai or renew):
+        until = 'continuous'
+    else:
+        _validate_until(until)
     if renew:
         return {'renew_until': until}
     with warnings.catch_warnings():
@@ -108,11 +115,12 @@ def _apply(config, drop, data):
             return
         changes = {drop: None}
     elif set(data) == {'renew_until'}:
-        _validate_until(data['renew_until'])
         path = config / 'chat.json'
         if not drop.is_file() or path.is_symlink():
             raise ValueError
         profile = json.loads(path.read_bytes())
+        _validate_until(data['renew_until'], maimai=(
+            profile['pair_digest'] == '0' * 64 and profile['pair_expires'] == 0))
         profile['valid_until'] = data['renew_until']
         changes = {path: json.dumps(profile).encode('ascii')}
     else:
@@ -163,7 +171,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--disable', action='store_true', help='撤下聊天凭据并重启官方 QQ 服务')
-    mode.add_argument('--renew', action='store_true', help='复查赠额后更新聊天暂停日期，保留密钥和群配对')
+    mode.add_argument('--renew', action='store_true', help='切换麦麦长期使用或指定截止日，保留密钥和群配对')
     mode.add_argument('--maimai', action='store_true', help='只接通麦麦模型，群列表由管理后台指定')
     mode.add_argument('--install', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -189,6 +197,8 @@ def main(argv=None):
         return 1
     if args.disable:
         print('已关闭官方 QQ 聊天。')
+    elif data.get('renew_until', data.get('valid_until')) == 'continuous':
+        print('麦麦已设为长期使用，无需续期。测试群可在 https://bot.xyk.one/#maimai 暂停或恢复。')
     elif args.renew:
         print(f"聊天可用至 {data['renew_until']}（UTC），原群配对保持不变。")
     elif args.maimai:

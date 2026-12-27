@@ -69,6 +69,21 @@ def test_bad_config_only_disables_chat(tmp_path, overrides, capsys):
     assert 'secret-value' not in capsys.readouterr().out
 
 
+def test_continuous_requires_explicit_mai_profile_and_survives_restart(tmp_path):
+    assert make_service(tmp_path, valid_until='continuous') is None
+    mai = dict(pair_digest='0' * 64, pair_expires=0)
+    for invalid in (None, '', '9999-12-31', 'forever'):
+        assert make_service(tmp_path, valid_until=invalid, **mai) is None
+    assert make_service(tmp_path, valid_until='continuous', pair_digest='0' * 64) is None
+    service = make_service(tmp_path, valid_until='continuous', **mai)
+    assert service.maimai and service.valid_until == chat.date.max
+    restarted = chat.load_chat(tmp_path, tmp_path, 'app')
+    assert restarted.maimai and chat._verified(restarted.valid_until)
+    assert restarted.budget.limits == {'large': 225_000, 'small': 2_250_000}
+    expired = make_service(tmp_path, valid_until='2020-01-01', **mai)
+    assert expired.maimai and not chat._verified(expired.valid_until)
+
+
 def test_new_group_members_chat_without_enrollment_and_clear_only_self(service):
     async def run():
         ask = service.handle

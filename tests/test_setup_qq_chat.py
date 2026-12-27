@@ -35,6 +35,39 @@ def test_empty_review_aborts_before_key_and_ssh(monkeypatch):
     assert setup.main(['--maimai']) == 1
 
 
+def test_mai_continuous_setup_and_switch_without_reentering_key(tmp_path, service, monkeypatch, capsys):
+    public = iter(['proj_example', 'Y', 'y'])
+    monkeypatch.setattr('builtins.input', lambda _: next(public))
+    private = iter([data()['key']])
+    monkeypatch.setattr(setup.getpass, 'getpass', lambda _: next(private))
+    drop = tmp_path / 'test.conf'
+    monkeypatch.setattr(setup.subprocess, 'run',
+                        lambda *a, **kw: setup._apply(tmp_path, drop, json.loads(kw['input'])))
+    assert setup.main(['--maimai']) == 0
+    profile = tmp_path / 'chat.json'
+    key = tmp_path / 'chat.key'
+    saved = json.loads(profile.read_text())
+    assert saved == dict(project='proj_example', valid_until='continuous', pair_digest='0' * 64, pair_expires=0)
+    setup._apply(tmp_path, drop, {'renew_until': data()['valid_until']})
+    assert json.loads(profile.read_text())['valid_until'] == data()['valid_until']
+    assert setup.main(['--renew']) == 0
+    assert json.loads(profile.read_text()) == saved
+    assert key.read_text() == data()['key'] and not (tmp_path / 'chat.key.previous').exists()
+    shown = capsys.readouterr().out
+    assert '长期' in shown and 'continuous' not in shown and data()['key'] not in shown
+
+
+def test_direct_chat_cannot_be_switched_to_continuous(tmp_path, service):
+    drop = tmp_path / 'test.conf'
+    with pytest.raises(ValueError):
+        setup._apply(tmp_path, drop, data() | {'valid_until': 'continuous'})
+    setup._apply(tmp_path, drop, data())
+    before = (tmp_path / 'chat.json').read_bytes()
+    with pytest.raises(ValueError):
+        setup._apply(tmp_path, drop, {'renew_until': 'continuous'})
+    assert (tmp_path / 'chat.json').read_bytes() == before
+
+
 def test_input_and_output_never_include_secrets(monkeypatch, capsys):
     sample = data()
     public = iter([sample['project'], sample['valid_until']])
