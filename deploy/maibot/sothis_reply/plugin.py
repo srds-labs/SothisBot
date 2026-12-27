@@ -19,6 +19,10 @@ def _direct_tools(tools):
             props = dict(schema.get('properties', {}))
             if 'chat_anlyze' not in props or 'msg_id' not in props or 'msg_id' in schema.get('required', []):
                 return None
+            # Sothis 的 QQ 桥只接收文字和引用，不发送附件或额外的 @ 段。
+            for key in ('attach_pic', 'attach_emoji', 'attach_at', 'attach_voice'):
+                if key not in schema.get('required', []):
+                    props.pop(key, None)
             # 1.5.0 在 after_response 后按 schema 过滤参数，必须保留插件补填的 msg_id。
             props['msg_id'] = {**props['msg_id'], 'description': '请留空，系统自动关联这次 @ 的消息。'}
             props['chat_anlyze'] = {
@@ -29,6 +33,43 @@ def _direct_tools(tools):
             tool = {**tool, 'function': func}
         updated.append(tool)
     return updated if any(t.get('function', {}).get('name') == 'reply' for t in updated) else None
+
+
+def _compact_past_replies(items, before):
+    """仅在本次请求副本中省略较早的旧分析。工具结果包含实际发言，必须原样保留。"""
+    turns = {}
+    for index, item in enumerate(items):
+        if item.get('item_type') not in ('FunctionCallItem', 'FunctionCallOutputItem'):
+            continue
+        turn = item.get('meta', {}).get('logical_turn_id')
+        if isinstance(turn, str) and turn:
+            turns.setdefault(turn, []).append(index)
+
+    completed = []
+    for indices in turns.values():
+        if len(indices) != 2 or indices[1] >= before:
+            continue
+        index, end = indices
+        call = items[index].get('tool_call') or {}
+        result = items[end]
+        if (items[index]['item_type'] == 'FunctionCallItem' and call.get('func_name') == 'reply'
+                and result['item_type'] == 'FunctionCallOutputItem' and result.get('tool_name') == 'reply'
+                and call.get('call_id') and call['call_id'] == result.get('call_id')
+                and result.get('success') is True and result.get('output')):
+            completed.append(index)
+
+    # 最近两轮可能正在追问，连原来的分析和语气意图都留下。
+    for index in completed[:-2]:
+        item = items[index]
+        call = item['tool_call']
+        args = call.get('args')
+        if not isinstance(args, dict) or not isinstance(args.get('chat_anlyze'), str):
+            continue
+        if len(args['chat_anlyze']) <= 12:
+            continue
+        kept = {k: v for k, v in args.items() if k not in ('reply_intent', 'expression_intent')}
+        kept['chat_anlyze'] = '旧分析已省略'
+        items[index] = {**item, 'tool_call': {**call, 'args': kept}}
 
 
 @dataclass(eq=False)
@@ -97,6 +138,7 @@ class SothisReply(MaiBotPlugin):
         tools = _direct_tools(kwargs.get('tool_definitions') or [])
         if tools is not None:
             kwargs['tool_definitions'] = tools
+            _compact_past_replies(updated, matches[0])
             item = updated[matches[0]]
             note = '【本条是群友直接 @ 你的消息，请用 reply 回答本条。系统已关联目标，无需填写 msg_id。】'
             updated[matches[0]] = {**item, 'parts': [*item.get('parts', []), {'type': 'text', 'text': '\n' + note}]}

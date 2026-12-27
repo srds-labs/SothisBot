@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import hashlib
+import json
 from sqlite3 import connect
 from threading import Barrier
 
@@ -109,3 +111,72 @@ def test_limits_can_only_be_lowered_and_invalid_calls_do_not_reserve(tmp_path):
     assert not ledger.path.exists()
     assert ledger.reserve(MINI, 1, 1) is None
     assert ledger.reserve(SOL, 90, 10) is not None
+
+
+def write_grant(tmp_path, **changes):
+    path = tmp_path / 'maimai-grant.json'
+    grant = dict(project_sha256=hashlib.sha256(b'proj_alpha').hexdigest(),
+                 start_utc='1970-01-01', expires_at='1970-01-04T00:00:00+09:00', limit_cents=1)
+    path.write_text(json.dumps(grant | changes))
+    path.chmod(0o600)
+    return path
+
+
+def test_subscription_is_explicit_mini_only_and_daily_first(tmp_path):
+    grant = write_grant(tmp_path)
+    ledger = budget(tmp_path, small=2200)
+    ledger.grant_path = grant
+    assert ledger.reserve(SOL, 100, 5) is None
+    normal = ledger.reserve(MINI, 2000, 100)
+    ledger.settle(normal, 2000, 100)
+    other = budget(tmp_path, project='proj_other', small=2200)
+    other.grant_path = grant
+    assert other.reserve(MINI, 2000, 100) is None
+    fallback = ledger.reserve(MINI, 2000, 100)
+    assert fallback
+    assert ledger.reserve(MINI, 2000, 100) is None
+    ledger.settle(fallback, 1000, 100, 500)
+    assert ledger.reserve(MINI, 1000, 10)
+    with closing(connect(ledger.path)) as db:
+        assert db.execute('SELECT bucket,standard_nano_usd FROM chat_calls ORDER BY id').fetchall() == [
+            ('small', 1_950_000), ('subscription', 862_500), ('subscription', None)]
+    grant.unlink()
+    assert ledger.reserve(MINI, 10, 1) is None
+
+
+def test_subscription_concurrent_hold_persists_until_verified_renewal(tmp_path):
+    grant = write_grant(tmp_path)
+    ready = Barrier(6)
+
+    def reserve(_):
+        ledger = budget(tmp_path, small=0)
+        ledger.grant_path = grant
+        ready.wait(timeout=10)
+        return ledger.reserve(MINI, 2000, 100)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        tickets = list(pool.map(reserve, range(6)))
+    assert tickets.count(None) == 5
+    now = 86400 + 500
+    ledger = budget(tmp_path, small=100, clock=lambda: now)
+    ledger.grant_path = grant
+    assert ledger.reserve(MINI, 2000, 100) is None
+    assert ledger.reserve(MINI, 50, 10)  # 每日额度照常恢复。
+    now = 3 * 86400 - 9 * 3600 - 30
+    assert ledger.reserve(MINI, 110, 1) is None
+    now += 36000
+    assert ledger.reserve(MINI, 110, 1) is None
+    write_grant(tmp_path, start_utc='1970-01-04', expires_at='1970-02-04T00:00:00Z')
+    assert ledger.reserve(MINI, 110, 1)
+
+
+@pytest.mark.parametrize('bad', [
+    {'limit_cents': True}, {'limit_cents': 0}, {'limit_cents': -10}, {'limit_cents': 10.5},
+    {'expires_at': '1970-01-01'}, {'expires_at': '1975-01-04T00:00:00Z'},
+    {'start_utc': '1970-01-02'}, {'unknown': 7}, {'limit_cents': 2001},
+])
+def test_invalid_subscription_does_not_enable_spending_or_break_daily(tmp_path, bad):
+    ledger = budget(tmp_path)
+    ledger.grant_path = write_grant(tmp_path, **bad)
+    assert ledger.reserve(MINI, 150, 10) is None
+    assert ledger.reserve(MINI, 10, 10)

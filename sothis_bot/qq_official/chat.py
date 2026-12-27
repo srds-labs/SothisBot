@@ -192,7 +192,9 @@ def load_chat(home: Path, credentials: Path, app: str):
                 raise ValueError
         state = home / '.local/share/sothis-qq'
         # 为估算误差和临界请求保留两组各 10% 的余量。
-        budget = ChatBudget(state / 'chat-usage.sqlite3', project, large_limit=225_000, small_limit=2_250_000)
+        grant = path.with_name('maimai-grant.json') if profile['pair_digest'] == '0' * 64 and expires == 0 else None
+        budget = ChatBudget(state / 'chat-usage.sqlite3', project, large_limit=225_000, small_limit=2_250_000,
+                            grant_path=grant)
         return GroupChat(app, OpenAIChat(key.read_text(encoding='utf-8'), project), budget,
                          state_path=state / 'chat-pair.json', valid_until=valid_until,
                          pair_digest=profile['pair_digest'], pair_expires=expires)

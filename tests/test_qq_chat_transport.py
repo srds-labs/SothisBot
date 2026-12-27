@@ -335,6 +335,77 @@ def test_direct_mention_plans_a_short_reply_without_selecting_an_unrelated_messa
     asyncio.run(check())
 
 
+def _past_reply(turn, *, name='reply', success=True):
+    args = dict(msg_id=f'消息{turn}', chat_anlyze='旧话题的分析和意图' * 15, reply_intent='已经完成的意图',
+                expression_intent={'tone': '自然'}, reply_style='正常回复', after_reply='wait')
+    call = dict(call_id=f'call_{turn}', func_name=name, args=args)
+    meta = dict(logical_turn_id=f'turn_{turn}')
+    return [
+        dict(item_type='FunctionCallItem', meta=dict(meta, item_id=f'plan_{turn}'), tool_call=call),
+        dict(item_type='FunctionCallOutputItem', meta=dict(meta, item_id=f'result_{turn}'),
+             tool_name=name, success=success, call_id=call['call_id'], output=f'发给小林的原始回答{turn}'),
+    ]
+
+
+def _reply_tools():
+    props = {k: {'type': 'string'} for k in ('msg_id', 'chat_anlyze', 'reply_style', 'reply_intent')}
+    props.update({k: {'type': 'array'} for k in ('attach_pic', 'attach_emoji', 'attach_at', 'attach_voice')})
+    schema = {'type': 'object', 'properties': props, 'required': ['chat_anlyze']}
+    return [dict(type='function', function=dict(name='reply', parameters=schema)),
+            dict(type='function', function=dict(name='query_memory'))]
+
+
+def test_only_finished_old_plans_are_compacted_without_losing_replies_or_the_target(reply_plugin):
+    async def check():
+        stamp = time.time() - 1
+        await reply_plugin.record_mention(_owner_mention(stamp))
+        history = [dict(item_type='SystemMessageItem', parts=[dict(type='text', text='人设')]),
+                   *_history(stamp - 30), *_past_reply(1), *_past_reply(2, name='query_memory'),
+                   *_past_reply(3, success=False), *_past_reply(4), *_past_reply(5), *_history(stamp)]
+        tools = _reply_tools()
+        original = json.dumps([history, tools], ensure_ascii=False)
+        result = await reply_plugin.plan(GROUP, history, item_schema_version=1, tool_definitions=tools)
+        changed = result['modified_kwargs']
+        assert json.dumps([history, tools], ensure_ascii=False) == original
+        items = changed['items']
+        assert len(items) == len(history) and items[1] == history[1] and items[3:-1] == history[3:-1]
+        assert items[2]['meta'] == history[2]['meta']
+        call = items[2]['tool_call']
+        assert call['call_id'] == 'call_1' and call['func_name'] == 'reply'
+        assert call['args']['msg_id'] == '消息1' and call['args']['after_reply'] == 'wait'
+        assert 0 < len(call['args']['chat_anlyze']) < 16
+        assert not {'reply_intent', 'expression_intent'} & call['args'].keys()
+        assert '小林' in items[0]['parts'][-1]['text'] and '本条' in items[-1]['parts'][-1]['text']
+        assert changed['tool_definitions'][1] == tools[1]
+        schema = changed['tool_definitions'][0]['function']['parameters']
+        assert set(schema['properties']) == {'msg_id', 'chat_anlyze', 'reply_style', 'reply_intent'}
+        assert schema['required'] == ['chat_anlyze']
+        result = await reply_plugin.bind_target(GROUP, _reply_call(chat_anlyze='自然回复'))
+        assert result['modified_kwargs']['output_items'][0]['tool_call']['args']['msg_id'] == EVENT
+    asyncio.run(check())
+
+
+def test_history_compaction_skips_ambiguous_pairs_current_turn_and_other_platforms(reply_plugin):
+    async def check():
+        stamp = time.time() - 1
+        wrong_id = _past_reply(1)
+        wrong_id[1]['call_id'] = 'different'
+        wrong_turn = _past_reply(2)
+        wrong_turn[1]['meta']['logical_turn_id'] = 'different'
+        duplicate = _past_reply(3)
+        history = [*wrong_id, *wrong_turn, *duplicate, duplicate[1], _past_reply(4)[0],
+                   *_past_reply(5), *_past_reply(6), *_history(stamp), *_past_reply(7), *_past_reply(8)]
+        tools = _reply_tools()
+        tools[0]['function']['parameters']['required'].append('attach_pic')
+        await reply_plugin.record_mention(dict(_incoming(GROUP, EVENT, stamp), platform='webui'))
+        assert await reply_plugin.plan(GROUP, history, tool_definitions=tools) == {'action': 'continue'}
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp))
+        changed = (await reply_plugin.plan(GROUP, history, tool_definitions=tools))['modified_kwargs']
+        assert changed['items'][:-5] == history[:-5] and changed['items'][-4:] == history[-4:]
+        assert 'attach_pic' in changed['tool_definitions'][0]['function']['parameters']['properties']
+    asyncio.run(check())
+
+
 def test_mai_never_guesses_from_group_or_retargets_a_late_answer(reply_plugin):
     async def check():
         stamp = time.time() - 1

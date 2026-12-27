@@ -1,5 +1,9 @@
 """官方 QQ 聊天用量。一个 API 组织共用一个本地账本，不保存消息和 QQ 身份。"""
 from contextlib import closing, contextmanager
+from datetime import date, datetime
+import hashlib
+import json
+import os
 from pathlib import Path
 import sqlite3
 import time
@@ -8,17 +12,21 @@ import time
 _DAY = 86_400
 _CROSSOVER = 120  # 覆盖单次请求超时，临近 UTC 零点时同时预留次日额度。
 _LIMITS = {'large': 250_000, 'small': 2_500_000}
+_MINI = 'gpt-5.4-mini-2026-03-17'
+_MAX_GRANT_CENTS = 2_000  # 本期允许麦麦使用的订阅赠额上限。配置只能再降低。
 # 每个 Token 的标准折算价，单位为十亿分之一美元，依次为普通输入、缓存输入和输出。
 _MODELS = {
     'gpt-6.1-sol': ('large', 2_000, 100, 10_000),
     'gpt-6-astra': ('large', 10_000, 1_000, 50_000),
-    'gpt-5.4-mini-2026-03-17': ('small', 750, 75, 4_500),
+    _MINI: ('small', 750, 75, 4_500),
 }
 
 
 class ChatBudget:
-    def __init__(self, path: Path, project: str, *, large_limit: int, small_limit: int, clock=time.time):
+    def __init__(self, path: Path, project: str, *, large_limit: int, small_limit: int,
+                 clock=time.time, grant_path: Path | None = None):
         self.path = Path(path)
+        self.grant_path = grant_path
         if not isinstance(project, str) or not project.strip() or project.strip().startswith('sk-'):
             raise ValueError('需要 API 项目标识')
         self.project = project
@@ -45,10 +53,45 @@ class ChatBudget:
     @staticmethod
     def _used(db, day):
         # 仅在正常结算时释放预留差额。重启、超时或缺少 usage 均不自动退回。
-        return dict(db.execute('''
+        used = dict(db.execute('''
             SELECT bucket, SUM(COALESCE(input_tokens + output_tokens, reserved))
             FROM chat_calls WHERE start_day <= ? AND end_day >= ? GROUP BY bucket
         ''', (day, day)))
+        # 平台可能仍有每日赠额，使用订阅预算的请求也计入 Mini 当日累计。
+        used['small'] = used.get('small', 0) + used.pop('subscription', 0)
+        return used
+
+    def _subscription_allows(self, db, now: float, tokens: int) -> bool:
+        """只接受已核实的单期赠额。按项目绑定，撤掉配置立即停止新增预留。"""
+        path = self.grant_path
+        if path is None:
+            return False
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 2048:
+                return False
+            if os.name == 'posix' and path.stat().st_mode & 0o077:
+                return False
+            grant = json.loads(path.read_bytes())
+            if (not isinstance(grant, dict)
+                    or set(grant) != {'project_sha256', 'start_utc', 'expires_at', 'limit_cents'}
+                    or grant['project_sha256'] != hashlib.sha256(self.project.encode()).hexdigest()):
+                return False
+            first = (date.fromisoformat(grant['start_utc']) - date(1970, 1, 1)).days
+            until = datetime.fromisoformat(grant['expires_at'])
+            cents = grant['limit_cents']
+            if (until.tzinfo is None or type(cents) is not int or not 0 < cents <= _MAX_GRANT_CENTS
+                    or first * _DAY > now or not now + _CROSSOVER < until.timestamp() <= (first + 32) * _DAY):
+                return False
+        except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+            return False
+        # 预留时按最高单价（全部算作输出）计算。只有可靠结算才退差额。
+        # 本机不知道平台是否真的扣了赠额，宁可提前用尽本期预算。
+        ceiling = max(_MODELS[_MINI][1:])
+        used, = db.execute('''
+            SELECT COALESCE(SUM(COALESCE(standard_nano_usd, reserved * ?)), 0)
+            FROM chat_calls WHERE bucket='subscription' AND end_day >= ?
+        ''', (ceiling, first)).fetchone()
+        return used + tokens * ceiling <= cents * 10_000_000
 
     def reserve(self, model: str, input_bound: int, output_bound: int) -> int | None:
         if model not in _MODELS or any(type(n) is not int or n <= 0 for n in (input_bound, output_bound)):
@@ -60,7 +103,10 @@ class ChatBudget:
             first, last = int(now // _DAY), int((now + _CROSSOVER) // _DAY)
             for day in range(first, last + 1):
                 if self._used(db, day).get(group, 0) + amount > self.limits[group]:
-                    return None
+                    if model != _MINI or not self._subscription_allows(db, now, amount):
+                        return None
+                    group = 'subscription'
+                    break
             return db.execute('''
                 INSERT INTO chat_calls(project, model, bucket, start_day, end_day, reserved)
                 VALUES (?, ?, ?, ?, ?, ?)

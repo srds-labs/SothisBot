@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager, closing
 from datetime import date
+import hashlib
 import json
 import sqlite3
 from types import SimpleNamespace
@@ -149,6 +150,34 @@ def test_quota_exhaustion_never_calls_the_model(tmp_path, monkeypatch):
             for alias in ('sothis', 'sothis-mini'):
                 assert (await local.post(PATH, json=ASK | {'model': alias})).status_code == 429
             assert not sent and not calls(instance.service.budget)
+    asyncio.run(check())
+
+
+def test_subscription_covers_whole_mini_call_only_after_daily_budget(tmp_path, monkeypatch):
+    async def check():
+        from test_qq_chat import make_service
+        path = tmp_path / '.config/sothis-qq/maimai-grant.json'
+        async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
+            chat = make_service(tmp_path, pair_digest='0' * 64, pair_expires=0, valid_until='continuous')
+            budget = instance.service.budget = chat.budget
+            budget.clock = lambda: 3600
+            grant = dict(project_sha256=hashlib.sha256(b'proj_synthetic').hexdigest(),
+                         start_utc='1970-01-01', expires_at='1970-02-01T00:00:00Z', limit_cents=2000)
+            path.write_text(json.dumps(grant))
+            path.chmod(0o600)
+            assert (await local.post(PATH, json=ASK)).status_code == 200
+            budget.limits['large'] = 0
+            assert (await local.post(PATH, json=ASK)).status_code == 200
+            budget.limits['small'] = 0
+            assert (await local.post(PATH, json=ASK)).status_code == 200
+            assert [json.loads(req.content)['model'] for req in sent] == [mai.SOL, mai.MINI, mai.MINI]
+            assert [row[1] for row in calls(budget)] == ['large', 'small', 'subscription']
+            assert calls(budget)[-1][3:] == (100, 40, 15, 244_875)
+            assert 'subscription' not in budget.summary() and '$' not in budget.summary()
+            path.write_text('invalid')
+            assert (await local.post(PATH, json=ASK)).status_code == 429
+            assert len(sent) == 3
+            assert make_service(tmp_path).budget.grant_path is None
     asyncio.run(check())
 
 
