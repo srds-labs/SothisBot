@@ -19,8 +19,12 @@ async def _reject_redirect(*_):
 
 def _message(group, user, event_id, text, mention, nickname=None):
     sender = {'user_id': user, 'user_nickname': nickname or '群友' + user[:6]}
+    extra = {'at_bot': mention}
     if nickname:
         sender['user_cardname'] = nickname
+        # nickname 只来自 MaiChat 已核对的主人绑定，不接受 QQ 昵称或消息正文。
+        if mention:
+            extra['sothis_owner_name'] = nickname
     segments = [{'type': 'text', 'data': text}]
     if mention:
         segments.insert(0, {'type': 'at', 'data': 'sothis'})
@@ -30,7 +34,7 @@ def _message(group, user, event_id, text, mention, nickname=None):
             'platform': 'sothis', 'message_id': event_id, 'time': time.time(),
             'group_info': {'group_id': group, 'group_name': '测试群'},
             'user_info': sender,
-            'additional_config': {'at_bot': mention},
+            'additional_config': extra,
         },
         'message_segment': {'type': 'seglist', 'data': segments},
     }
