@@ -117,6 +117,9 @@ class MaiChat:
         text = request.text.strip()
         status = self._status()
         if status != 'ready':
+            # 尚未接线的提示和主动状态查询保留。运行时短暂离线不打扰群聊。
+            if status != 'unconfigured' and text not in {'麦麦状态', '聊天额度', '清空对话'}:
+                return None
             return {'unconfigured': '本群已添加，麦麦还没有接通模型。',
                     'expired': '聊天额度待确认，已暂停。'}.get(status, '麦麦暂时离线，其他功能可正常使用。')
         if text == '麦麦状态':
@@ -129,15 +132,18 @@ class MaiChat:
             return '这条消息太长了，请控制在 2000 字以内。'
         group = self._group(request)
         if group in self._pending or len(self._pending) >= 3:
-            return '麦麦正在回复，请稍后再试。'
+            return None
         self._pending.add(group)
         try:
             result = await self._send(request, mention=True)
+        except Exception as exc:
+            report('mai_reply_failed', exc)
+            return None
         finally:
             self._pending.discard(group)
-        if await self.epoch(request) != epoch:
+        if not result or not result.strip() or await self.epoch(request) != epoch:
             return None
-        return result or '麦麦暂时没有回答，请稍后再试。'
+        return result
 
 
 def load_mai(home, app, service):

@@ -106,6 +106,52 @@ def test_full_group_self_mention_is_not_silently_observed(tmp_path):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('failure', [None, '  ', ConnectionError('synthetic-network-error')])
+def test_mai_no_reply_never_sends_a_placeholder_and_next_mention_works(tmp_path, failure):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        mai.transport.submit.side_effect = [failure, '在啊']
+        await sdk_handle(handle, client, qq_message('<@QQMENTION> 在吗', id='first'))
+        mai.transport.submit.assert_awaited_once()
+        client.send_to_group.assert_not_awaited()
+        await sdk_handle(handle, client, qq_message('<@QQMENTION> 还在吗', id='next'))
+        client.send_to_group.assert_awaited_once()
+        sent = client.send_to_group.await_args.kwargs
+        assert sent['msg_id'] == 'next' and str(sent['message']) == '在啊'
+    asyncio.run(run())
+
+
+def test_mai_busy_and_offline_are_silent_but_explicit_status_works(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def wait_for_reply(*args, **kwargs):
+            started.set()
+            await release.wait()
+            return '第一条回复'
+
+        mai.transport.submit.side_effect = wait_for_reply
+        pending = asyncio.create_task(handle(client, event('group_at', text='今天怎样', id='one')))
+        await asyncio.wait_for(started.wait(), 3)
+        await handle(client, event('group_at', text='还在吗', id='two'))
+        client.send_to_group.assert_not_awaited()
+        release.set()
+        await pending
+        assert client.send_to_group.await_args.kwargs['msg_id'] == 'one'
+        mai.transport.connected = False
+        await handle(client, event('group_at', text='在吗', id='three'))
+        client.send_to_group.assert_awaited_once()
+        await handle(client, event('group_at', text='麦麦状态', id='status'))
+        assert '离线' in str(client.send_to_group.await_args.kwargs['message'])
+        mai.transport.submit.assert_awaited_once()
+    asyncio.run(run())
+
+
 def test_slash_status_stays_local_with_model_ready(tmp_path):
     async def run():
         mai, handle, client = make(tmp_path)
