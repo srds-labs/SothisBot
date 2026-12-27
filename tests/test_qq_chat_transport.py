@@ -202,7 +202,8 @@ def reply_plugin(monkeypatch):
     plugin = runpy.run_path(str(folder / 'plugin.py'))['create_plugin']()
     assert hooks == ['chat.receive.after_process', 'maisaka.planner.before_request',
                      'maisaka.planner.after_response', 'maisaka.replyer.before_request',
-                     'send_service.after_build_message']
+                     'send_service.after_build_message', 'send_service.after_send',
+                     'expression.select.before_select']
     asyncio.run(plugin.on_load())
     return plugin
 
@@ -236,6 +237,105 @@ def _owner_mention(stamp):
     message = _incoming(GROUP, EVENT, stamp)
     message['message_info']['additional_config']['sothis_owner_name'] = '小林'
     return message
+
+
+def _sent(mid, text, selected=(), session=GROUP, platform='sothis'):
+    return dict(platform=platform, session_id=session, message_id=mid, reply_to=EVENT,
+                processed_plain_text=text,
+                message_info=dict(additional_config=dict(selected_expressions=list(selected))))
+
+
+def test_exact_own_echo_keeps_text_but_is_not_new_learning_material(reply_plugin, monkeypatch):
+    async def check():
+        plugin = reply_plugin
+        now = time.time()
+        monkeypatch.setattr(time, 'time', lambda: now)
+        body = '你今天怎么又光速下班了'
+        await plugin.remember(_sent('original', body), sent=True)
+        await plugin.remember(_sent('short', '确实'), sent=True)
+
+        def incoming(text=body, delay=10, session=GROUP, direct=False):
+            return dict(_incoming(session, SECOND, now + delay, direct), processed_plain_text=text,
+                        raw_message=[{'type': 'text', 'data': text}])
+
+        original = incoming()
+        result = await plugin.record_mention(original)
+        echo = result['modified_kwargs']['message']
+        assert result['action'] == 'continue'
+        assert echo['is_notify'] is True and echo['processed_plain_text'] == body
+        assert echo['raw_message'] == [{'type': 'reply', 'data': {'target_message_id': 'original'}}]
+        assert original == incoming() and not plugin._mentions
+        for other in (incoming('确实'), incoming(body + ' 因为周五'), incoming(body + '？'),
+                      incoming(delay=-1), incoming(delay=121), incoming(session=OTHER),
+                      dict(original, platform='webui'), dict(original, reply_to=EVENT),
+                      dict(original, raw_message=[*original['raw_message'], {'type': 'image'}])):
+            assert await plugin.record_mention(other) == {'action': 'continue'}
+        monkeypatch.setattr(time, 'time', lambda: now + 11)
+        assert await plugin.record_mention(incoming(direct=True)) == {'action': 'continue'}
+        assert plugin._mentions[GROUP].event == SECOND
+        await plugin.record_mention(incoming(delay=11))
+        assert plugin._mentions[GROUP].event == SECOND
+    asyncio.run(check())
+
+
+def test_recent_phrases_are_local_temporary_and_never_block_replies(reply_plugin, monkeypatch):
+    async def check():
+        plugin = reply_plugin
+        now = time.time()
+        await plugin.record_mention(_owner_mention(now - 1))
+        await plugin.record_mention(_incoming(OTHER, SECOND, now - 1))
+        await plugin.remember(_sent('one', '这都能光速下班，差点意思'), sent=True)
+        await plugin.remember(_sent('one', '这都能光速下班，差点意思'), sent=True)
+        await plugin.remember(_sent('two', '又是光速下班'), sent=False)
+        await plugin.remember(_sent('three', '又是光速下班', platform='webui'), sent=True)
+
+        async def prompt(session=GROUP, event=EVENT, text='这事你怎么看'):
+            result = await plugin.identify(session, event, match_text=text, extra_prompt='原提示')
+            assert result['action'] == 'continue'
+            return result.get('modified_kwargs', {}).get('extra_prompt', '')
+
+        assert '光速下班' not in await prompt()
+        await plugin.remember(_sent('four', '他又光速下班了'), sent=True)
+        note = await prompt()
+        assert '光速下班' in note and '原提示' in note and '小林' in note
+        assert '差点意思' not in note and '这都能' not in note
+        assert '光速下班' not in await prompt(OTHER, SECOND)
+        assert not await prompt(GROUP, SECOND)
+        assert '光速下班' not in await prompt(text='光速下班是什么意思')
+        assert '光速下班' not in await prompt(text='我也想光速下班')
+        for i in range(8):
+            await plugin.remember(_sent(str(i), '嗯'), sent=True)
+        assert '光速下班' not in await prompt()
+        await plugin.remember(_sent('m1', '别来碰瓷'), sent=True)
+        await plugin.remember(_sent('m2', '又碰瓷了'), sent=True)
+        assert '碰瓷' in await prompt()
+        monkeypatch.setattr(time, 'time', lambda: now + 3600)
+        await plugin.record_mention(_owner_mention(time.time() - 1))
+        assert '碰瓷' not in await prompt()
+    asyncio.run(check())
+
+
+def test_only_fresh_relevant_expressions_are_suggested(reply_plugin):
+    async def check():
+        plugin = reply_plugin
+        await plugin.record_mention(_incoming(GROUP, EVENT, time.time() - 1))
+        await plugin.remember(_sent('m1', '又来碰瓷了', [1]), sent=True)
+        options = [
+            dict(id=1, situation='有人加班', style='还没收工'),
+            dict(id=2, situation='有人加班', style='别拿来碰瓷'),
+            dict(id=3, situation='讨论卡组', style='起手五件套'),
+            dict(id=4, situation='有人加班', style='辛苦啦'),
+        ]
+        async def pick(text, group=GROUP):
+            return await plugin.select_style(chat_id=group, session_id=group,
+                reply_message={'message_id': EVENT}, target_message=text,
+                candidates=options, max_num=5, reply_tool_args={'chat_anlyze': '提到卡组', 'reply_intent': '谈加班'})
+        assert await pick('我今天要加班', OTHER) == {'action': 'continue'}
+        assert (await pick('说说天气'))['modified_kwargs']['candidates'] == []
+        assert (await pick('我今天要加班'))['modified_kwargs']['candidates'] == options[3:]
+        assert (await pick('帮我看看卡组'))['modified_kwargs']['candidates'] == options[2:3]
+        assert len(options) == 4
+    asyncio.run(check())
 
 
 def test_verified_owner_reaches_only_the_current_plan_and_matching_reply(reply_plugin):

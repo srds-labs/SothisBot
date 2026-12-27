@@ -1,10 +1,67 @@
-"""按原始消息关联 Sothis 的回复目标和已核实的主人身份。"""
+"""关联 Sothis 的回复目标与主人身份，按群减少重复套用说法。"""
+from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 from datetime import datetime
 import re
 import time
 
 from maibot_sdk import HookHandler, MaiBotPlugin
+
+
+_RUN = re.compile(r'[一-鿿]{2,}|[a-zA-Z]{2,12}')
+_COMMON = frozenset('自己 我们 你们 他们 这个 那个 现在 已经 怎么 什么 还是 如果 就是 但是 所以 时候 可以 '
+                    '这样 那样 这种 那种 因为 这个时候 你的 我的 他的 不是 只是 一个 有点 真的 感觉 其实 '
+                    '的是 的话 的人 还有 一下 可能 应该 才是 事情 时候 有人 对方 怎么说'.split())
+
+
+def _fragments(text, longest=8):
+    # 只用连续的短片段做比较。每条消息同一说法最多计一次。
+    found = set()
+    for run in _RUN.findall(text):
+        if run.isascii():
+            found.add(run.lower())
+        else:
+            for size in range(2, min(len(run), longest) + 1):
+                found.update(run[i:i + size] for i in range(len(run) - size + 1))
+    return found - _COMMON
+
+
+def _overused(history, question):
+    hits = Counter()
+    recent = set()
+    for index, (_, _, text, _) in enumerate(reversed(history)):
+        parts = _fragments(text)
+        hits.update(parts)
+        if index < 4:
+            recent.update(parts)
+    # 当前话题里的专名、提问者主动引用的词照常使用。
+    question = question.lower()
+    phrases = []
+    for word in sorted(recent, key=lambda w: (-hits[w], -len(w), w)):
+        if hits[word] < 2 or word in question:
+            continue
+        if any(word in other or other in word for other in phrases):
+            continue
+        phrases.append(word)
+        if len(phrases) == 3:
+            break
+    return phrases
+
+
+def _echo_source(message, history):
+    # 只有同群纯文字的整句复读才算引用。保留短回应、补充、追问和实际引用。
+    if (not history or message.get('reply_to') or message.get('is_at') or message.get('is_mentioned')
+            or message.get('is_notify') or message.get('is_command')):
+        return None
+    text = message.get('processed_plain_text')
+    if (not isinstance(text, str) or len(text.strip()) < 8
+            or message.get('raw_message') != [{'type': 'text', 'data': text}]):
+        return None
+    stamp = float(message['timestamp'])
+    for sent, mid, original, _ in reversed(history):
+        if 0 <= stamp - sent <= 120 and original == text:
+            return mid
+    return None
 
 
 def _direct_tools(tools):
@@ -89,10 +146,12 @@ class SothisReply(MaiBotPlugin):
     async def on_load(self):
         self._mentions = {}
         self._planning = {}
+        self._recent = OrderedDict()
 
     async def on_unload(self):
         self._mentions.clear()
         self._planning.clear()
+        self._recent.clear()
 
     async def on_config_update(self, scope, config_data, version):
         pass
@@ -103,8 +162,17 @@ class SothisReply(MaiBotPlugin):
         session = message.get('session_id')
         event = message.get('message_id')
         extra = message.get('message_info', {}).get('additional_config') or {}
-        if (message.get('platform') == 'sothis' and session and extra.get('at_bot') is True
-                and isinstance(event, str) and re.fullmatch('[0-9a-f]{64}', event)):
+        if (message.get('platform') != 'sothis' or not session or not isinstance(event, str)
+                or not re.fullmatch('[0-9a-f]{64}', event)):
+            return {'action': 'continue'}
+        if extra.get('at_bot') is False:
+            source = _echo_source(message, self._history(session))
+            if source:
+                # 词频和黑话跳过通知，表达学习只看顶层文字。保留原文用于后台查看。
+                quote = {'type': 'reply', 'data': {'target_message_id': source}}
+                echo = {**message, 'is_notify': True, 'raw_message': [quote]}
+                return {'action': 'continue', 'modified_kwargs': {**kwargs, 'message': echo}}
+        if extra.get('at_bot') is True:
             stamp = float(message['timestamp'])
             now = time.time()
             for key, target in list(self._mentions.items()):
@@ -176,9 +244,20 @@ class SothisReply(MaiBotPlugin):
     @HookHandler('maisaka.replyer.before_request', name='sothis_identity')
     async def identify(self, session_id, reply_message_id, extra_prompt='', **kwargs):
         target = self._mentions.get(session_id)
-        if not target or not target.owner or target.event != reply_message_id or target.expires <= time.time():
+        if not target or target.event != reply_message_id or target.expires <= time.time():
             return {'action': 'continue'}
-        prompt = '\n'.join(filter(None, [extra_prompt, target.identity()]))
+        notes = [extra_prompt]
+        if target.owner:
+            notes.append(target.identity())
+        if isinstance(kwargs.get('match_text'), str):
+            notes.append('先接这句话的意思。语义和语气都合适才用梗，拿不准就用自己的话说。')
+            repeated = _overused(self._history(session_id), kwargs['match_text'])
+            if repeated:
+                notes.append('最近说多了的片段「' + '」「'.join(repeated) +
+                             '」。这次换个角度说，别换个近义梗照套。专名、释义和引用照常。')
+        if len(notes) == 1:
+            return {'action': 'continue'}
+        prompt = '\n'.join(filter(None, notes))
         return {'action': 'continue', 'modified_kwargs': {
             **kwargs, 'session_id': session_id, 'reply_message_id': reply_message_id, 'extra_prompt': prompt,
         }}
@@ -198,6 +277,59 @@ class SothisReply(MaiBotPlugin):
             self._planning.pop(session, None)
         tagged = {**message, 'message_info': {**info, 'additional_config': extra}}
         return {'action': 'continue', 'modified_kwargs': {**kwargs, 'message': tagged}}
+
+    def _history(self, session):
+        cutoff = time.time() - 1800
+        while self._recent and next(iter(self._recent.values()))[-1][0] <= cutoff:
+            self._recent.popitem(last=False)
+        history = self._recent.get(session)
+        if history:
+            while history and history[0][0] <= cutoff:
+                history.popleft()
+        return history or ()
+
+    @HookHandler('send_service.after_send', name='sothis_recent_phrases')
+    async def remember(self, message, sent=False, **kwargs):
+        # 只统计麦麦自己交给 Sothis 的文字。短期状态不落盘，重启即清空。
+        session = message.get('session_id')
+        mid = message.get('message_id')
+        text = message.get('processed_plain_text')
+        if (sent is True and message.get('platform') == 'sothis' and session and mid
+                and isinstance(text, str) and 0 < len(text) <= 2048 and not message.get('is_command')
+                and not any(entry[1] == mid for entry in self._history(session))):
+            extra = message.get('message_info', {}).get('additional_config') or {}
+            selected = extra.get('selected_expressions') or ()
+            ids = tuple(x for x in selected if type(x) is int) if isinstance(selected, list) else ()
+            history = self._recent.setdefault(session, deque(maxlen=8))
+            history.append((time.time(), mid, text, ids))
+            self._recent.move_to_end(session)
+            if len(self._recent) > 128:
+                self._recent.popitem(last=False)
+        return {'action': 'continue'}
+
+    @HookHandler('expression.select.before_select', name='sothis_expression_context')
+    async def select_style(self, chat_id, **kwargs):
+        target = self._mentions.get(chat_id)
+        reply = kwargs.get('reply_message') or {}
+        choices = kwargs.get('candidates')
+        if (not target or target.expires <= time.time() or kwargs.get('session_id') != chat_id
+                or reply.get('message_id') != target.event or not isinstance(choices, list) or not choices):
+            return {'action': 'continue'}
+        history = self._history(chat_id)
+        used_ids = {i for _, _, _, ids in history for i in ids}
+        used_words = _fragments(' '.join(text for _, _, text, _ in history), 2)
+        scene = _fragments((kwargs.get('target_message') or '')[:512], 4)
+        # 麦麦快速模式随机推荐若干表达。只保留与本轮情境有重合、最近未用过的一条。
+        best, score = [], 0
+        for candidate in choices:
+            if (not isinstance(candidate, dict) or not isinstance(candidate.get('style'), str)
+                    or not isinstance(candidate.get('situation'), str) or candidate.get('id') in used_ids
+                    or _fragments(candidate['style'], 2) & used_words):
+                continue
+            overlap = len(_fragments(candidate['situation'], 4) & scene)
+            if overlap > score:
+                best, score = [candidate], overlap
+        return {'action': 'continue', 'modified_kwargs': {**kwargs, 'chat_id': chat_id, 'candidates': best}}
 
 
 def create_plugin():
