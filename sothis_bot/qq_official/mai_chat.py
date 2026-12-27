@@ -3,12 +3,14 @@ import asyncio
 import json
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .chat import _digest, _verified
 from .events import EventGate
 from .mai_gateway import MaiGateway
+from .mai_names import MaiNames
+from .mai_replies import Dialog
 from .mai_scope import MaiScope
 from .mai_transport import MaiTransport
 from .preview import report
@@ -51,6 +53,7 @@ class MaiChat:
         self.scope = MaiScope(home)
         self.app = app
         self._names = _owner_names(home, admins)
+        self._members = MaiNames(home, self._names.values())
         self.service = service
         self.transport = MaiTransport(connection['bot_id'], connection['token'])
         self.gateway = MaiGateway(connection['model_token'], service, self.scope)
@@ -131,7 +134,7 @@ class MaiChat:
             report('mai_issue_failed', exc)
             return '暂时无法获取群码。'
 
-    async def _send(self, request, *, mention, robot=False):
+    async def _send(self, request, *, mention, robot=False, dialog=Dialog()):
         group = self._group(request)
         if group is None:
             return None
@@ -141,15 +144,23 @@ class MaiChat:
         if robot:
             text = '【其他机器人发言，仅作背景】' + text
         nickname = None if robot else self._names.get(request.actor.opaque_id)
-        return await self.transport.submit(group, user, event, text, mention=mention, nickname=nickname)
+        display = None
+        if not robot:
+            target = ''
+            if dialog.target and dialog.target not in self._names:
+                target = _digest('member', replace(request.actor, opaque_id=dialog.target).key)
+            if not nickname or target:
+                display = await self._members.resolve(user, text, username=dialog.username, target=target)
+        return await self.transport.submit(group, user, event, text, mention=mention, nickname=nickname,
+                                           display_name=display if not nickname else None)
 
-    async def observe(self, request, *, robot=False):
+    async def observe(self, request, *, robot=False, dialog=Dialog()):
         if (self._status() != 'ready' or not 0 < len(request.text.strip()) <= 1970
                 or not await self.epoch(request) or not self._gate.claim(request)):
             return
-        await self._send(request, mention=False, robot=robot)
+        await self._send(request, mention=False, robot=robot, dialog=dialog)
 
-    async def answer(self, request, epoch):
+    async def answer(self, request, epoch, *, dialog=Dialog()):
         if not epoch or await self.epoch(request) != epoch:
             return None
         text = request.text.strip()
@@ -185,7 +196,7 @@ class MaiChat:
                 if (await self.epoch(request) != epoch or self._status() != 'ready'
                         or connection != self.transport.connection_epoch):
                     return None
-                result = await self._send(request, mention=True)
+                result = await self._send(request, mention=True, dialog=dialog)
         except TimeoutError:
             report('mai_queue_timeout')
             return None

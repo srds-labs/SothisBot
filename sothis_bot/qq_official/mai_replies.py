@@ -1,0 +1,85 @@
+"""QQ 群引用关系。只保留定位发言人的字段，引用正文不进入指令或称呼学习。"""
+from collections import OrderedDict
+from dataclasses import dataclass, field
+import time
+
+
+def _id(value):
+    return value if isinstance(value, str) and 0 < len(value) <= 256 else ''
+
+
+@dataclass(frozen=True, repr=False)
+class Quote:
+    index: str = ''
+    author: str = ''
+    member: str = ''
+    bot: bool | None = None
+
+
+def quoted_author(data):
+    if data.get('message_type') != 103:
+        return None
+    scene = data.get('message_scene')
+    ext = scene.get('ext') if isinstance(scene, dict) else None
+    if not isinstance(ext, list):
+        return Quote()
+    refs = [v.removeprefix('ref_msg_idx=') for v in ext if isinstance(v, str) and v.startswith('ref_msg_idx=')]
+    if len(refs) != 1 or not _id(refs[0]):
+        return Quote()
+    index = refs[0]
+    elements = data.get('msg_elements')
+    if not isinstance(elements, list):
+        return Quote(index)
+    matches = [e for e in elements if isinstance(e, dict) and e.get('msg_idx') == index]
+    if len(matches) != 1 or not isinstance(matches[0].get('author'), dict):
+        return Quote(index)
+    author = matches[0]['author']
+    bot = author.get('bot')
+    return Quote(index, _id(author.get('id')), _id(author.get('member_openid')),
+                 bot if isinstance(bot, bool) else None)
+
+
+@dataclass(frozen=True)
+class Dialog:
+    reply_to_me: bool = False
+    username: str = field(default='', repr=False)
+    target: str = field(default='', repr=False)
+
+
+class ReplyIndex:
+    """有些 103 事件没有原作者，按同群近期 QQ 发送回执核对。"""
+
+    def __init__(self):
+        self.sent = OrderedDict()
+
+    def record(self, group, receipt):
+        def get(obj, key):
+            return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+
+        for kind, value in (('index', get(get(receipt, 'ext_info'), 'ref_idx')), ('id', get(receipt, 'id'))):
+            if _id(value):
+                key = (group, kind, value)
+                self.sent[key] = time.monotonic() + 3600
+                self.sent.move_to_end(key)
+        while len(self.sent) > 4096:
+            self.sent.popitem(last=False)
+
+    def dialog(self, bot, event):
+        quote = getattr(event, '_sothis_quote', None) or Quote()
+        if event.reply and quote.bot is None and event.reply.author:
+            author = event.reply.author
+            quote = Quote(quote.index, _id(author.id), _id(author.member_openid), author.bot)
+        me = {_id(bot.self_id), _id(getattr(getattr(bot, 'self_info', None), 'id', None))} - {''}
+        direct = quote.bot is True and bool(me.intersection((quote.author, quote.member)))
+        if quote.bot is None or (quote.bot and not quote.author and not quote.member):
+            ref = getattr(event, 'message_reference', None)
+            message_id = ref.get('message_id') if isinstance(ref, dict) else getattr(ref, 'message_id', None)
+            direct = any(self.sent.get((event.group_openid, kind, value), 0) > time.monotonic()
+                         for kind, value in (('index', quote.index), ('id', _id(message_id))) if value)
+        target = quote.member if quote.bot is False else ''
+        mentions = event.mentions or ()
+        if mentions:
+            m = mentions[0]
+            member = m.member_openid if len(mentions) == 1 and m.scope == 'single' and not m.bot and not m.is_you else ''
+            target = member if not target or member == target else ''
+        return Dialog(direct, event.author.username or '', '' if direct else target)

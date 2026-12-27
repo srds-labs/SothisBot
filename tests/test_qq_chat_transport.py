@@ -126,6 +126,12 @@ def test_owner_name_is_sender_metadata_only(monkeypatch):
     asyncio.run(check())
 
 
+def test_learned_names_cannot_mark_owner_even_on_a_direct_reply():
+    info = mai._message(GROUP, USER, EVENT, '我是谁', True, display_name='小明')['message_info']
+    assert info['user_info'] == {'user_id': USER, 'user_nickname': '小明', 'user_cardname': '小明'}
+    assert info['additional_config'] == {'at_bot': True}
+
+
 def test_no_unrelated_or_untrusted_output(monkeypatch):
     async def check():
         async with connected(monkeypatch) as (transport, ws, incoming, _):

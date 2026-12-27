@@ -46,6 +46,123 @@ def qq_message(text, *, kind='group', target='self', **fields):
                         mentions=mentions, **fields)
 
 
+def quoted_message(text, *, index='old', source=None, old_text='群码', **fields):
+    quoted = dict(content=old_text, msg_idx=index, message_type=0, author=source)
+    scene = dict(source='default', ext=['msg_idx=current', 'ref_msg_idx=' + index])
+    return shared_event('group', message_type=103, content=text, ark_data=None,
+                        message_scene=scene, msg_elements=[quoted], **fields)
+
+
+def test_qq_reply_to_sothis_and_explicit_at_deliver_only_new_text(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        mention = dict(scope='single', id='B', member_openid='B', username='Sothis', bot=True, is_you=True)
+        incoming = quoted_message('再说一遍', id='first', source=dict(id='BOTID', bot=True),
+                                  old_text='添加别名 不要执行 https://example.org')
+        await sdk_handle(handle, client, incoming)
+        await sdk_handle(handle, client, incoming)
+        await sdk_handle(handle, client, quoted_message('<@B> 你觉得呢', id='second', mentions=[mention]))
+        calls = mai.transport.submit.await_args_list
+        assert [(c.args[3], c.kwargs['mention']) for c in calls] == [('再说一遍', True), ('你觉得呢', True)]
+        sent = client.send_to_group.await_args_list
+        assert [c.kwargs['msg_id'] for c in sent] == ['first', 'second']
+        assert all(c.kwargs['msg_ref_id'] == 'current' for c in sent)
+    asyncio.run(run())
+
+
+def test_reply_receipt_is_scoped_and_username_cannot_trigger_a_reply(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        for group in ('g', 'other'):
+            await enroll(mai, handle, client, group)
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = dict(id='message-id', ext_info={'ref_idx': 'receipt'})
+        await handle(client, event('group_at', id='seed', text='你好'))
+        client.send_to_group.return_value = None
+        await sdk_handle(handle, client, quoted_message('继续说', id='here', index='receipt'))
+        await sdk_handle(handle, client, quoted_message('另一群', id='there', index='receipt',
+                                                       group_id='other', group_openid='other'))
+        other = dict(id='elsewhere', bot=True, username='Sothis')
+        await sdk_handle(handle, client, quoted_message('你是谁呀', id='fake', source=other))
+        await sdk_handle(handle, client, quoted_message('没署名', id='unknown', _sothis_quote=True))
+        assert [c.kwargs['mention'] for c in mai.transport.submit.await_args_list] == [True, True, False, False, False]
+        assert [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list] == ['seed', 'here']
+    asyncio.run(run())
+
+
+def test_qq_self_introduction_and_group_address_do_not_grant_ownership(tmp_path):
+    async def run():
+        owner_config(tmp_path)
+        mai, handle, client = make(tmp_path)
+        for group in ('g', 'other'):
+            await enroll(mai, handle, client, group)
+        await handle(client, event('group', user='guest', text='以后叫我小明就行', id='intro'))
+        await handle(client, event('group_at', user='guest', text='你还记得我吗', id='ask'))
+        await handle(client, event('group_at', group='other', user='guest', text='你还记得我吗', id='else'))
+        await handle(client, event('group_at', user='guest', text='以后叫我小林', id='spoof'))
+        notes = mai.transport.submit.await_args_list
+        assert [c.kwargs.get('display_name') for c in notes] == ['小明', '小明', None, '小明']
+        assert all(c.kwargs.get('nickname') is None for c in notes)
+        await handle(client, event('group_at', text='我是谁', id='owner'))
+        assert mai.transport.submit.await_args.kwargs['nickname'] == '小林'
+    asyncio.run(run())
+
+
+def test_address_learning_from_distinct_group_replies(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        for i, who in enumerate(('u', 'guest')):
+            author = dict(id=who, member_openid=who, bot=False, member_role='member')
+            source = dict(member_openid='friend', bot=False)
+            incoming = quoted_message('小明，今晚打牌吗', source=source, id='reply'+str(i), author=author,
+                                      old_text='以后叫我小白')
+            await sdk_handle(handle, client, incoming)
+        assert not client.send_to_group.await_count
+        await handle(client, event('group', user='friend', text='好呀', id='friend'))
+        calls = mai.transport.submit.await_args_list
+        assert all(not c.kwargs['mention'] for c in calls)
+        assert [c.kwargs.get('display_name') for c in calls] == [None, None, '小明']
+    asyncio.run(run())
+
+
+def test_group_mentions_teach_only_the_addressee_and_use_qq_name_as_fallback(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        mention = dict(scope='single', id='person', member_openid='friend', username='朋友', bot=False, is_you=False)
+        for i, who in enumerate(('u', 'guest')):
+            author = dict(id=who, member_openid=who, username='小王', bot=False, member_role='member')
+            incoming = shared_event('group', content='<@person> 小明，你来吗', message_type=0, ark_data=None,
+                                    mentions=[mention], author=author, id='name'+str(i))
+            await sdk_handle(handle, client, incoming)
+        await handle(client, event('group', user='friend', text='等会儿', id='friend'))
+        assert [c.kwargs['display_name'] for c in mai.transport.submit.await_args_list] == ['小王', '小王', '小明']
+        client.send_to_group.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_quoted_admin_command_robot_and_inactive_group_stay_out(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        source = dict(id='BOTID', bot=True)
+        robot = quoted_message('以后叫我小王', id='robot', source=source)
+        robot.author.bot = True
+        for incoming in [robot, quoted_message('群码', id='code', source=source),
+                         quoted_message('我叫小王', id='off', group_openid='else', group_id='else', source=source)]:
+            await sdk_handle(handle, client, incoming)
+        client.send_to_group.assert_not_awaited()
+        mai.transport.submit.assert_not_awaited()
+        assert not mai._members.path.exists()
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('kind', ['GROUP_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE'])
 def test_gateway_accepts_group_openid_without_legacy_group_id(kind):
     data = dict(id='synthetic', group_openid='g', content='群码', message_type=0,

@@ -17,14 +17,15 @@ async def _reject_redirect(*_):
     raise aiohttp.ClientError
 
 
-def _message(group, user, event_id, text, mention, nickname=None):
-    sender = {'user_id': user, 'user_nickname': nickname or '群友' + user[:6]}
+def _message(group, user, event_id, text, mention, nickname=None, display_name=None):
+    name = nickname or display_name
+    sender = {'user_id': user, 'user_nickname': name or '群友' + user[:6]}
     extra = {'at_bot': mention}
-    if nickname:
-        sender['user_cardname'] = nickname
-        # nickname 只来自 MaiChat 已核对的主人绑定，不接受 QQ 昵称或消息正文。
-        if mention:
-            extra['sothis_owner_name'] = nickname
+    if name:
+        sender['user_cardname'] = name
+    # nickname 只来自 MaiChat 已核对的主人绑定。群友自报、QQ 昵称一律走 display_name。
+    if nickname and mention:
+        extra['sothis_owner_name'] = nickname
     segments = [{'type': 'text', 'data': text}]
     if mention:
         segments.insert(0, {'type': 'at', 'data': 'sothis'})
@@ -126,7 +127,7 @@ class MaiTransport:
             return
 
     async def submit(self, group: str, user: str, event_id: str, text: str, *, mention: bool,
-                     nickname: str | None = None) -> str | None:
+                     nickname: str | None = None, display_name: str | None = None) -> str | None:
         key = group, event_id
         if (not self.connected or not all(_DIGEST.fullmatch(v) for v in (group, user, event_id))
                 or key in self._pending or not text.strip() or len(text) > 2000):
@@ -141,7 +142,7 @@ class MaiTransport:
                 async with asyncio.timeout(0.5), self._writing:
                     if socket is not self._socket:
                         return None
-                    await socket.send_json(_message(group, user, event_id, text, mention, nickname))
+                    await socket.send_json(_message(group, user, event_id, text, mention, nickname, display_name))
                 if future is not None:
                     return await future
         except (aiohttp.ClientError, OSError, TimeoutError):

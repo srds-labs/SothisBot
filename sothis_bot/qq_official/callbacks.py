@@ -61,6 +61,7 @@ class CallbackBot:
     def __init__(self, controller, bot, source, *, interaction=None):
         self.controller, self.bot, self.source = (controller, bot, source)
         self.interaction = interaction
+        self.on_group_sent = None
 
     def __getattr__(self, name):
         return getattr(self.bot, name)
@@ -102,6 +103,8 @@ class CallbackBot:
                     action.ready = True
             if self.interaction or handles:
                 report('callback_result_api_accepted' if self.interaction else 'callback_buttons_api_accepted')
+            if group and self.on_group_sent is not None:
+                self.on_group_sent(group, result)
             return result
         except BaseException:
             for handle in handles:

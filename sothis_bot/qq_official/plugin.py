@@ -35,28 +35,31 @@ def _addressed(event):
     )
 
 
-def _chat_text(bot, event, request, *, background=False, control=False):
-    """只允许群成员直接 @ 机器人发起聊天。群码和状态是本地命令。"""
+def _chat_text(bot, event, request, *, background=False, control=False, dialog=None):
+    """只有麦麦允许引用本机器人的文字追问。管理命令仍拒绝引用。"""
     from sothis_bot.services.link_targets import URL
+    to_me = dialog is not None and dialog.reply_to_me
+    to_member = dialog.target if background and dialog is not None else None
     if (not isinstance(event, GroupMessageCreateEvent)
-            or (not background and (event.author.bot or (not control and not _addressed(event))))
+            or (not background and (event.author.bot or (not control and not to_me and not _addressed(event))))
             or getattr(bot, 'interaction', None) is not None
-            or event.message_type not in (None, 0) or event.msg_elements or event.reply
-            or getattr(event, 'message_reference', None) or getattr(event, 'ark_data', None)
+            or event.message_type not in (None, 0, 103) or event.msg_elements
+            or (dialog is None and (event.message_type == 103 or event.reply or getattr(event, 'message_reference', None)))
+            or getattr(event, 'ark_data', None)
             or request.attachments or request.shared_video is not None
-            or request.mentions_everyone or request.mentioned_members
+            or request.mentions_everyone or any(m.opaque_id != to_member for m in request.mentioned_members)
             or any(marker in (event.content or '') for marker in ('@everyone', '<qqbot-at-everyone', '<emoji:', '<faceType='))
             or not request.text.strip() or URL.search(request.text)):
         return False
-    # 适配器可能补入当前机器人的 mention。其他机器人也可能被提及。
-    if any(m.scope != 'single' or not m.is_you for m in event.mentions or ()):
+    # 单独 @ 一位群友只供背景和称呼学习。群聊指令仍只认当前机器人。
+    if any(m.scope != 'single' or not (m.is_you or to_member == m.member_openid) for m in event.mentions or ()):
         return False
-    self_ids = {str(bot.self_id)}
+    allowed_ids = {str(bot.self_id)}
     for mention in event.mentions or ():
-        self_ids.update((mention.id, mention.member_openid))
+        allowed_ids.update((mention.id, mention.member_openid))
     return all(part.type == 'text' or (
         part.type == 'mention_user'
-        and (part.data.get('is_bot') or part.data['user_id'] in self_ids)
+        and (part.data.get('is_bot') or part.data['user_id'] in allowed_ids)
     ) for part in event.get_message())
 
 
@@ -66,6 +69,8 @@ def _chat_output(text):
 
 
 def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None, mai=None):
+    from .mai_replies import ReplyIndex
+    replies = ReplyIndex()
     pager = ReplyPager()
     catalog = None
     if config.catalog_path is not None:
@@ -131,9 +136,12 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             return
         if key is None or not pager.capacity(event, key[1], lifetime=3600 if is_download_request(request) else None):
             return
+        dialog = None
         if isinstance(event, GroupMessageCreateEvent):
             robot = getattr(event.author, 'bot', False)
-            addressed = _addressed(event)
+            if mai is not None:
+                dialog = replies.dialog(bot, event)
+            addressed = _addressed(event) or (dialog is not None and dialog.reply_to_me)
             command, argument = parse_command(request.text)
             # 与群内撤销按钮共用已验证的机器人管理员，QQ群角色不授予权限。
             # 在去重、忙碌提示和聊天观察前拦截，避免普通群员触发任何回复。
@@ -147,16 +155,16 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                         and request.actor.opaque_id != str(bot.self_id)
                         and request.text.strip() not in {'群码', '麦麦状态', '聊天额度', '清空对话'}
                         and not request.text.lstrip().startswith(('/', '／', '!', '#', 'sothis-qq:', '配对聊天'))
-                        and _chat_text(bot, event, request, background=True)):
+                        and _chat_text(bot, event, request, background=True, dialog=dialog)):
                     try:
-                        await mai.observe(request, robot=robot)
+                        await mai.observe(request, robot=robot, dialog=dialog)
                     except Exception as exc:
                         report('mai_observe_failed', exc)
                 return
         if not gate.claim(request):
             return
         if (mai is not None and request.session in inflight
-                and _chat_text(bot, event, request) and not is_group_request(request.text)):
+                and _chat_text(bot, event, request, dialog=dialog) and not is_group_request(request.text)):
             # 同一人连续 @ 时，前一句可能还在查群授权。只等入口放行，不等模型生成。
             try:
                 async with asyncio.timeout(1):
@@ -174,14 +182,14 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         try:
             if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
                 return
-            await dispatch(bot, event, request)
+            await dispatch(bot, event, request, dialog)
         except Exception as exc:
             report('request_dispatch_failed', exc)
         finally:
             if inflight.get(request.session) is released:
                 inflight.pop(request.session).set()
 
-    async def dispatch(bot, event, request):
+    async def dispatch(bot, event, request, dialog):
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
         if mai is not None and command in _MAI_CONTROLS and not argument and isinstance(event, GroupMessageCreateEvent):
@@ -294,7 +302,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             from .availability import unavailable_reply
             response = unavailable_reply(command, text)
         if ((chat is not None or mai is not None) and response is None and not continuing
-                and _chat_text(bot, event, request)
+                and _chat_text(bot, event, request, dialog=dialog)
                 and not text.lstrip().startswith(('/', '／', 'sothis-qq:', '配对聊天'))
                 and command not in {'撤销别名', '取消', '退出', 'cancel'}
                 and not is_group_request(text)):
@@ -302,8 +310,9 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 if mai is not None and (epoch := await mai.epoch(request)):
                     # 只让麦麦自己限制并发。等模型回答时仍能用查卡等原有功能。
                     inflight.pop(request.session).set()
-                    answer = await mai.answer(request, epoch)
-                elif chat is not None and chat.accepts(request):
+                    answer = await mai.answer(request, epoch, dialog=dialog)
+                    bot.on_group_sent = replies.record
+                elif chat is not None and _chat_text(bot, event, request) and chat.accepts(request):
                     answer = await chat.handle(request)
                 else:
                     return

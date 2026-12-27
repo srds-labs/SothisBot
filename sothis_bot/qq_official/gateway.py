@@ -75,11 +75,13 @@ class SothisQQAdapter(Adapter):
 
     @staticmethod
     def payload_to_event(payload):
+        from .mai_replies import quoted_author
         from .shared_video import shared_video, shared_card_metadata
         from .replay_file import direct_replay
         group = payload.type in {'GROUP_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE'}
         message = group or payload.type == 'C2C_MESSAGE_CREATE'
         replay = direct_replay(payload.data) if group else None
+        quote = quoted_author(payload.data) if group else None
         # 官方事件只保证 group_openid，SDK 1.7.4 还要求旧字段 group_id。
         # 只补缺少的旧字段，实际鉴权和回复仍绑定原始 group_openid。
         if group and 'group_id' not in payload.data and payload.data.get('group_openid'):
@@ -102,6 +104,7 @@ class SothisQQAdapter(Adapter):
             event._sothis_shared_video_title = title
             event._sothis_shared_video_cover = cover
             event._sothis_replay = replay
+            event._sothis_quote = quote
         return event
 
     @asynccontextmanager

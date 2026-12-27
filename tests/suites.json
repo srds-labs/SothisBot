@@ -18,6 +18,7 @@
       "tests/test_qq_chat_budget.py",
       "tests/test_qq_chat_gateway.py",
       "tests/test_qq_chat_mai.py",
+      "tests/test_qq_chat_names.py",
       "tests/test_qq_chat_openai.py",
       "tests/test_qq_chat_routing.py",
       "tests/test_qq_chat_scope.py",
