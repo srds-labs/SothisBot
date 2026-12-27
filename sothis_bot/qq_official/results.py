@@ -50,21 +50,26 @@ class ResultDelivery:
         if key is None or not self.pager.capacity(event, key[1], lifetime=3600) or result is None:
             return
         from sothis_bot.services.platform import Media
-        from sothis_bot.services.video_media import MAX_VIDEO_BYTES, VIDEO_SEND_TIMEOUT
-        from sothis_bot.services.voice_audio import MAX_VOICE_BYTES, VOICE_SEND_TIMEOUT
         for media in result.media:
             if not isinstance(media, Media) or media.kind not in {'video', 'audio'}:
                 continue
-            maximum = MAX_VOICE_BYTES if media.kind == 'audio' else MAX_VIDEO_BYTES
-            if not isinstance(media.data, bytes) or not 0 < len(media.data) <= maximum:
-                return
             try:
-                segment = getattr(MessageSegment, 'file_' + media.kind)(media.data, file_name=media.name or None)
-                await asyncio.wait_for(bot.send(event, segment), timeout=VOICE_SEND_TIMEOUT if media.kind == 'audio' else VIDEO_SEND_TIMEOUT)
+                await self.send_media(bot, event, media)
             except Exception as exc:
                 from .preview import report
                 report('download_send_failed', exc)
             return
+
+    async def send_media(self, bot, event, media):
+        """绑定原消息单发音视频，不改变该用户其他命令的续页。"""
+        from sothis_bot.services.video_media import MAX_VIDEO_BYTES, VIDEO_SEND_TIMEOUT
+        from sothis_bot.services.voice_audio import MAX_VOICE_BYTES, VOICE_SEND_TIMEOUT
+        audio = media.kind == 'audio'
+        if (media.kind not in {'audio', 'video'} or not isinstance(media.data, bytes)
+                or not 0 < len(media.data) <= (MAX_VOICE_BYTES if audio else MAX_VIDEO_BYTES)):
+            raise ValueError('音视频格式或大小无效')
+        segment = getattr(MessageSegment, 'file_' + media.kind)(media.data, file_name=media.name or None)
+        await asyncio.wait_for(bot.send(event, segment), timeout=VOICE_SEND_TIMEOUT if audio else VIDEO_SEND_TIMEOUT)
 
     async def send(self, bot, event, result=None, *, markdown_images=False, combine_last_caption=False):
         key = context(bot, event)

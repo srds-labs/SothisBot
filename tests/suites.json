@@ -31,6 +31,7 @@
       "tests/test_qq_official.py",
       "tests/test_qq_pair_lifecycle.py",
       "tests/test_qq_preview.py",
+      "tests/test_qq_replay_video.py",
       "tests/test_quiet_feedback.py",
       "tests/test_setup_qq_chat.py",
       "tests/test_shared_binding.py",

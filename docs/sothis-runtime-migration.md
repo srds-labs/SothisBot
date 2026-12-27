@@ -36,6 +36,12 @@ GitHub Actions 的 `main` 普通 push 会经 SSH 执行 `~/sothis-bot/update.sh`
 
 `update.sh` 可通过 `SOTHIS_BOT_DIR` 指定后台目录。QQ 独立 release 不随后台普通推送自动更新；两个入口须分别验证。手动 `Sothis Bot compatibility checks` 工作流只做隔离验证。
 
+### 官方 QQ 群录像转视频
+
+仅在官方 QQ 独立服务中为 `SOTHIS_QQ_REPLAY_RENDERER` 指定受控 Linux 渲染器的绝对路径。未配置时不接单。按原有群权限接收消息，免 @ 需 QQ 开启[接收所有消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_message_create.html)并允许非 @ 事件。仅从事件顶层单个群文件的 QQ 附件地址下载，禁止重定向，下载限时 30 秒。
+
+渲染器在单次私有工作目录运行，参数为 `--input <input.yrp 绝对路径> --output <新建 video.mp4 绝对路径> --speed 1.5`。应禁网、限制资源、隐藏聊天和重建整局，失败返回非零。调用方不继承业务环境，单进程组限时 20 分钟，最多同时处理一局并排队一局。使用系统已有的 prlimit、ffprobe 和 ffmpeg 检查视频及按需整段压缩至 29 MB 内。按 QQ [被动回复时限](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html)给视频投递预留 5 分钟。结果仅回复原消息，不另发文件。切换前须在隔离目录验证渲染器和转码，回滚可撤掉该变量并恢复原独立 release。
+
 ## 切换要求
 
 1. 保存受影响的源码、发布指针、服务定义和配置；确认数据目录的源与目标、剩余磁盘空间以及恢复路径。保留官方独立 release 中的现有差异，不拿后台代码直接覆盖。
