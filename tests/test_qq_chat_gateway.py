@@ -28,6 +28,24 @@ SUCCESS = {
 }
 
 
+def test_only_autonomous_plans_need_a_real_target_and_can_still_wait():
+    reply = dict(type='function', name='reply', parameters={
+        'type': 'object', 'required': ['chat_anlyze'],
+        'properties': {'msg_id': {'type': 'string', 'description': '可留空'},
+                       'chat_anlyze': {'type': 'string'}},
+    })
+    wait = dict(type='function', name='wait', parameters={'type': 'object'})
+    body, _ = mai.prepare(dict(ASK, tools=[reply, wait]))
+    assert [t['name'] for t in body['tools']] == ['reply', 'wait']
+    schema = body['tools'][0]['parameters']
+    assert schema['required'] == ['chat_anlyze', 'msg_id']
+    assert schema['properties']['msg_id']['minLength'] == 1
+    assert '5 分钟' in schema['properties']['msg_id']['description']
+    direct, _ = mai.prepare(dict(ASK, tools=[reply]))
+    assert direct['tools'][0]['parameters']['required'] == ['chat_anlyze']
+    assert direct['tools'][0]['parameters']['properties']['msg_id'] == {'type': 'string', 'description': '可留空'}
+
+
 def calls(budget):
     with closing(sqlite3.connect(budget.path)) as db:
         return db.execute('''SELECT model,bucket,reserved,input_tokens,output_tokens,cached_tokens,

@@ -95,6 +95,62 @@ def test_passive_context_and_two_independent_groups(monkeypatch):
     asyncio.run(check())
 
 
+def test_ordinary_reply_is_exact_once_and_does_not_block_direct_answers(monkeypatch):
+    async def check():
+        sent = asyncio.Queue()
+        stopped = asyncio.Event()
+
+        async def hold(text):
+            await sent.put(text)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        async with connected(monkeypatch) as (wire, ws, incoming, connections):
+            await wire.submit(GROUP, USER, EVENT, '普通发言', mention=False, on_reply=hold)
+            await incoming.get()
+            await ws.send_json(reply(OTHER, EVENT, '其他群'))
+            await ws.send_json(reply(GROUP, SECOND, '其他消息'))
+            await ws.send_json(reply(GROUP, EVENT, ' '))
+            media = reply(GROUP, EVENT, '不能混入媒体')
+            media['message_segment']['data'].append({'type': 'image', 'data': 'synthetic'})
+            await ws.send_json(media)
+            await ws.send_json(reply(GROUP, EVENT, '主动接话'))
+            await ws.send_json(reply(GROUP, EVENT, '重复接话'))
+            assert await sent.get() == '主动接话'
+            direct = asyncio.create_task(wire.submit(OTHER, USER, EVENT, '直接问', mention=True))
+            await incoming.get()
+            await ws.send_json(reply(OTHER, EVENT, '直接答'))
+            assert await direct == '直接答' and sent.empty()
+            await wire.submit(GROUP, USER, SECOND, '断线前', mention=False, on_reply=hold)
+            await incoming.get()
+            await ws.close()
+            await connections.get()
+            assert stopped.is_set() and not wire._observed and not wire._deliveries
+    asyncio.run(check())
+
+
+def test_ordinary_routes_are_bounded_and_removed_on_expiry_or_write_failure(monkeypatch):
+    async def fail(*args):
+        raise OSError()
+
+    async def check():
+        async with connected(monkeypatch) as (wire, _, incoming, _):
+            monkeypatch.setattr(mai, '_OBSERVE_LIMIT', 1)
+            await wire.submit(GROUP, USER, EVENT, '旧消息', mention=False, on_reply=fail)
+            await incoming.get()
+            monkeypatch.setattr(mai, '_OBSERVE_SECONDS', 0.05)
+            await wire.submit(GROUP, USER, SECOND, '新消息', mention=False, on_reply=fail)
+            assert list(wire._observed) == [(GROUP, SECOND)]
+            while wire._observed:
+                await asyncio.sleep(.01)
+            monkeypatch.setattr(wire._socket, 'send_json', fail)
+            await wire.submit(GROUP, USER, EVENT, '写入失败', mention=False, on_reply=fail)
+            assert not wire._observed
+    asyncio.run(check())
+
+
 def test_context_waits_for_a_short_socket_write(monkeypatch):
     async def check():
         async with connected(monkeypatch) as (transport, ws, incoming, _):

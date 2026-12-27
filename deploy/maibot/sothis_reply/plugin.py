@@ -158,7 +158,7 @@ class SothisReply(MaiBotPlugin):
 
     @HookHandler('chat.receive.after_process', name='sothis_mention')
     async def record_mention(self, message, **kwargs):
-        # 只有 Sothis 明确标记的 @ 需要回复。普通群聊只提供上下文。
+        # 只有 Sothis 明确标记的 @ 才需要绑定目标。普通群聊由麦麦自行选消息。
         session = message.get('session_id')
         event = message.get('message_id')
         extra = message.get('message_info', {}).get('additional_config') or {}

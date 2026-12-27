@@ -1,14 +1,22 @@
 """仅在回环接口与独立的麦麦实例交换纯文本；此模块没有 QQ 发送权限。"""
 import asyncio
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable
+import contextvars
 import json
 import re
 import time
 
 import aiohttp
 
+from .preview import report
+
 
 _BASE = 'ws://127.0.0.1:18811/maim'
 _REPLY_TIMEOUT = 55
+_OBSERVE_SECONDS = 300
+_OBSERVE_LIMIT = 1024
+_Reply = Callable[[str], Awaitable[None]]
 _RECONNECT = 3
 _DIGEST = re.compile('[0-9a-f]{64}')
 
@@ -53,6 +61,8 @@ class MaiTransport:
         self.connection_epoch = 0
         self._writing = asyncio.Lock()
         self._pending: dict[tuple[str, str], asyncio.Future] = {}
+        self._observed: OrderedDict[tuple[str, str], tuple[_Reply, asyncio.TimerHandle]] = OrderedDict()
+        self._deliveries: set[asyncio.Task] = set()
 
     @property
     def connected(self) -> bool:
@@ -93,9 +103,21 @@ class MaiTransport:
                                 if not future.done():
                                     future.set_result(None)
                             self._pending.clear()
+                            for _, timer in self._observed.values():
+                                timer.cancel()
+                            self._observed.clear()
+                            for task in self._deliveries:
+                                task.cancel()
+                            await asyncio.gather(*self._deliveries, return_exceptions=True)
                 except (aiohttp.ClientError, OSError, TimeoutError):
                     pass
                 await asyncio.sleep(_RECONNECT)
+
+    async def _deliver(self, callback, text):
+        try:
+            await callback(text)
+        except Exception as exc:
+            report('mai_auto_reply_failed', exc)
 
     def _receive(self, data):
         try:
@@ -107,8 +129,9 @@ class MaiTransport:
             if (info['platform'] != 'sothis' or info['user_info']['user_id'] != 'sothis'
                     or not isinstance(group, str) or not isinstance(target, str)):
                 return
-            future = self._pending.get((group, target))
-            if future is None or future.done():
+            key = group, target
+            future = self._pending.get(key)
+            if (future is None or future.done()) and key not in self._observed:
                 return
             segments = item['message_segment']
             if segments['type'] != 'seglist' or not isinstance(segments['data'], list):
@@ -121,16 +144,26 @@ class MaiTransport:
                     return
                 parts.append(part['data'])
             text = ''.join(parts).strip()
-            if text:
+            if not text:
+                return
+            if future is not None:
                 future.set_result(text)
+            else:
+                # 普通发言不等待模型。只在麦麦明确选中时消耗一次机会，慢速 QQ 请求不阻塞收包。
+                callback, timer = self._observed.pop(key)
+                timer.cancel()
+                task = asyncio.create_task(self._deliver(callback, text))
+                self._deliveries.add(task)
+                task.add_done_callback(self._deliveries.discard)
         except (ValueError, TypeError, KeyError, RecursionError):
             return
 
     async def submit(self, group: str, user: str, event_id: str, text: str, *, mention: bool,
-                     nickname: str | None = None, display_name: str | None = None) -> str | None:
+                     nickname: str | None = None, display_name: str | None = None,
+                     on_reply: _Reply | None = None) -> str | None:
         key = group, event_id
         if (not self.connected or not all(_DIGEST.fullmatch(v) for v in (group, user, event_id))
-                or key in self._pending or not text.strip() or len(text) > 2000):
+                or key in self._pending or key in self._observed or not text.strip() or len(text) > 2000):
             return None
         socket = self._socket
         future = None
@@ -140,9 +173,23 @@ class MaiTransport:
         try:
             async with asyncio.timeout(_REPLY_TIMEOUT):
                 async with asyncio.timeout(0.5), self._writing:
-                    if socket is not self._socket:
+                    if socket is not self._socket or key in self._observed or self._pending.get(key) is not future:
                         return None
-                    await socket.send_json(_message(group, user, event_id, text, mention, nickname, display_name))
+                    timer = None
+                    if not mention and on_reply is not None:
+                        if len(self._observed) >= _OBSERVE_LIMIT:
+                            _, (_, oldest) = self._observed.popitem(last=False)
+                            oldest.cancel()
+                        timer = asyncio.get_running_loop().call_later(
+                            _OBSERVE_SECONDS, self._observed.pop, key, None, context=contextvars.Context())
+                        self._observed[key] = (on_reply, timer)
+                    try:
+                        await socket.send_json(_message(group, user, event_id, text, mention, nickname, display_name))
+                    except BaseException:
+                        if timer is not None:
+                            timer.cancel()
+                            self._observed.pop(key, None)
+                        raise
                 if future is not None:
                     return await future
         except (aiohttp.ClientError, OSError, TimeoutError):

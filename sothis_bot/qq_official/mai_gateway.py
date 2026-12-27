@@ -43,6 +43,26 @@ def _text_input(items):
     return items
 
 
+def _require_group_target(tools):
+    # 直接 @ 和引用追问已由 sothis.reply 绑定目标并移除 wait，不能覆盖它的留空约定。
+    if not any(tool['name'] == 'wait' for tool in tools):
+        return
+    for tool in tools:
+        if tool['name'] != 'reply':
+            continue
+        schema = tool['parameters']
+        props = schema.get('properties', {})
+        target = props.get('msg_id', {})
+        if target.get('type') != 'string':
+            continue
+        target = dict(target, minLength=1, description=(
+            '想接话时，填本群近 5 分钟内你要回应的真人发言的 msg_id。没有合适的消息就用 wait。'))
+        required = list(schema.get('required', []))
+        if 'msg_id' not in required:
+            required.append('msg_id')
+        tool['parameters'] = dict(schema, properties=dict(props, msg_id=target), required=required)
+
+
 def prepare(data):
     if (data.get('stream', False) is not False or data.get('store', False) is not False
             or data.get('model') not in ('sothis', 'sothis-mini')):
@@ -61,6 +81,7 @@ def prepare(data):
             tools.append(dict(type='function', name=tool['name'], description=tool.get('description', ''),
                               parameters=tool['parameters'], strict=False))
     if tools and data.get('tool_choice') != 'none':
+        _require_group_target(tools)
         body.update(tools=tools, parallel_tool_calls=False)
     if 'text' in data:
         fmt = data['text']['format']

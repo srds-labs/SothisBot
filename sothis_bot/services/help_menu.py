@@ -115,7 +115,7 @@ def render_help_image(*, chat=False) -> bytes:
         draw.text((48, 1104), "和 Sothis 聊天", font=fonts[30], fill="#182f48")
         if chat == 'maimai':
             draw.text((48, 1150), "@Sothis <消息>    ·    @Sothis 麦麦状态    ·    @Sothis 聊天额度", font=fonts[23], fill="#36485c")
-            draw.text((48, 1186), "例如  @Sothis 以后叫我小明就行    ·    也可以点「回复」接着聊", font=fonts[23], fill="#36485c")
+            draw.text((48, 1186), "群聊里她也会主动接话。点「回复」接着聊，或说「以后叫我小明就行」。", font=fonts[23], fill="#36485c")
         else:
             draw.text((48, 1150), "@Sothis <消息>    ·    @Sothis 深度分析 <问题>    ·    @Sothis 轻聊 <消息>", font=fonts[23], fill="#36485c")
             draw.text((48, 1186), "@Sothis 清空对话    ·    @Sothis 聊天额度", font=fonts[23], fill="#36485c")

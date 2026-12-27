@@ -4,6 +4,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
 from .chat import _digest, _verified
@@ -134,7 +135,7 @@ class MaiChat:
             report('mai_issue_failed', exc)
             return '暂时无法获取群码。'
 
-    async def _send(self, request, *, mention, robot=False, dialog=Dialog()):
+    async def _send(self, request, *, mention, robot=False, dialog=Dialog(), on_reply=None):
         group = self._group(request)
         if group is None:
             return None
@@ -152,13 +153,14 @@ class MaiChat:
             if not nickname or target:
                 display = await self._members.resolve(user, text, username=dialog.username, target=target)
         return await self.transport.submit(group, user, event, text, mention=mention, nickname=nickname,
-                                           display_name=display if not nickname else None)
+                                           display_name=display if not nickname else None, on_reply=on_reply)
 
-    async def observe(self, request, *, robot=False, dialog=Dialog()):
+    async def observe(self, request, *, robot=False, dialog=Dialog(), on_reply=None):
         if (self._status() != 'ready' or not 0 < len(request.text.strip()) <= 1970
-                or not await self.epoch(request) or not self._gate.claim(request)):
+                or not (epoch := await self.epoch(request)) or not self._gate.claim(request)):
             return
-        await self._send(request, mention=False, robot=robot, dialog=dialog)
+        callback = partial(on_reply, epoch=epoch) if on_reply is not None and not robot else None
+        await self._send(request, mention=False, robot=robot, dialog=dialog, on_reply=callback)
 
     async def answer(self, request, epoch, *, dialog=Dialog()):
         if not epoch or await self.epoch(request) != epoch:

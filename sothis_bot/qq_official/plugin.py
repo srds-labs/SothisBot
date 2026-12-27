@@ -8,7 +8,7 @@ from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreat
 from nonebot.rule import Rule
 
 from .commands import parse_command, reply_for, is_group_request, is_download_request
-from .delivery import ReplyPager
+from .delivery import ReplyPager, TEXT_CHARS
 from .preview import handle_preview, report
 from .card_actions import CardActions
 from .callbacks import CallbackController
@@ -167,8 +167,27 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                         and request.text.strip() not in {'群码', '麦麦状态', '聊天额度', '清空对话'}
                         and not request.text.lstrip().startswith(('/', '／', '!', '#', 'sothis-qq:', '配对聊天'))
                         and _chat_text(bot, event, request, background=True, dialog=dialog)):
+                    async def reply_to_group(text, *, epoch):
+                        # 只在选中原消息后占用去重记录。直接回复，不改动该群友的查卡、报价续页。
+                        if not gate.claim(request):
+                            return
+                        if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
+                            return
+                        if (await mai.epoch(request) != epoch or not allowed(event)
+                                or not pager.capacity(event, 'group')):
+                            report('mai_auto_reply_expired')
+                            return
+                        bot.on_group_sent = replies.record
+                        receipt = await bot.send(event, _chat_output(text)[:TEXT_CHARS])
+                        sent = receipt.get('id') if isinstance(receipt, dict) else getattr(receipt, 'id', None)
+                        report('mai_auto_reply_accepted' if sent else 'mai_auto_reply_unconfirmed')
+
+                    # 单独点名其他群友、引用其他消息和机器人发言仍只作为背景。
+                    ordinary = (not robot and not event.mentions and not event.reply and event.message_type != 103
+                                and not getattr(event, 'message_reference', None))
                     try:
-                        await mai.observe(request, robot=robot, dialog=dialog)
+                        await mai.observe(request, robot=robot, dialog=dialog,
+                                          on_reply=reply_to_group if ordinary else None)
                     except Exception as exc:
                         report('mai_observe_failed', exc)
                 return

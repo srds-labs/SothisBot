@@ -53,6 +53,71 @@ def quoted_message(text, *, index='old', source=None, old_text='群码', **field
                         message_scene=scene, msg_elements=[quoted], **fields)
 
 
+def test_mai_can_pick_an_ordinary_message_then_receive_a_quoted_followup(tmp_path, monkeypatch):
+    from test_qq_chat_transport import connected, reply
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = dict(id='sent', ext_info={'ref_idx': 'receipt'})
+        async with connected(monkeypatch) as (wire, ws, incoming, _):
+            mai.transport = wire
+            original = event('group', id='first', text='换了耳机感觉清楚多了')
+            original.timestamp = datetime.now(timezone.utc) - timedelta(seconds=64)
+            await handle(client, original)
+            info = (await incoming.get())['message_info']
+            assert info['additional_config'] == {'at_bot': False} and not wire._pending
+            client.send_to_group.assert_not_awaited()
+            await handle(client, event('group', id='second', text='你们觉得呢'))
+            await incoming.get()
+            target = info['group_info']['group_id'], info['message_id']
+            answer = reply(*target, '差别这么大吗 <@all> @everyone')
+            await ws.send_json(answer)
+            await ws.send_json(answer)
+            async with asyncio.timeout(1):
+                while not client.send_to_group.await_count:
+                    await asyncio.sleep(.01)
+            sent = client.send_to_group.await_args.kwargs
+            assert sent['group_openid'] == 'g' and sent['msg_id'] == 'first'
+            assert '差别这么大吗' in str(sent['message'])
+            assert '<@all>' not in str(sent['message']) and '@everyone' not in str(sent['message'])
+
+            follow = asyncio.create_task(sdk_handle(handle, client, quoted_message(
+                '是啊', index='receipt', id='third')))
+            info = (await incoming.get())['message_info']
+            assert info['additional_config']['at_bot']
+            await ws.send_json(reply(info['group_info']['group_id'], info['message_id'], '我也想试试'))
+            await follow
+            assert [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list] == ['first', 'third']
+    asyncio.run(run())
+
+
+def test_ordinary_reply_rechecks_scope_and_qq_deadline_and_skips_bots_and_quotes(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        robot = event('group', id='robot', text='自动通知')
+        robot.author.bot = True
+        await handle(client, robot)
+        await sdk_handle(handle, client, quoted_message('好的', id='quote'))
+        assert mai.transport.submit.await_count == 2
+        assert all(call.kwargs['on_reply'] is None for call in mai.transport.submit.await_args_list)
+        original = event('group', id='old', text='过期了')
+        await handle(client, original)
+        original.timestamp = datetime.now(timezone.utc) - timedelta(seconds=301)
+        await mai.transport.submit.await_args.kwargs['on_reply']('太晚了')
+        await handle(client, event('group', id='pause', text='换个话题'))
+        callback = mai.transport.submit.await_args.kwargs['on_reply']
+        key = mai.scope.listing()['groups'][0]['id']
+        mai.scope.change('pause', key, 0)
+        mai.scope.change('resume', key, 1)
+        await callback('不要补发')
+        client.send_to_group.assert_not_awaited()
+    asyncio.run(run())
+
+
 def test_qq_reply_to_sothis_and_explicit_at_deliver_only_new_text(tmp_path):
     async def run():
         mai, handle, client = make(tmp_path)

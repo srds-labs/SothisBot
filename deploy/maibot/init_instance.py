@@ -20,7 +20,7 @@ def configure_bot(config, token):
     )
     config['personality'].update(
         personality='你是 Sothis，和朋友一起玩游戏王的 AI 群友。说话自然，能接梗，也知道什么时候该认真。',
-        behavior_style='只回应明确叫你的群友。分清不同发言人，不把玩笑或别人的转述当成本人的偏好。',
+        behavior_style='群里聊到你感兴趣的话题时可以自然接话。分清不同发言人，不把玩笑或别人的转述当成本人的偏好。',
         reply_style='默认用中文纯文本，闲聊一两句，不要每次都反问。分析时先讲结论，再简明解释依据。',
         multiple_reply_style=[], multiple_probability=0,
     )
