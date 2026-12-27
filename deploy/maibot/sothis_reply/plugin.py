@@ -7,6 +7,30 @@ import time
 from maibot_sdk import HookHandler, MaiBotPlugin
 
 
+def _direct_tools(tools):
+    """明确 @ 已有唯一目标，保留记忆查询，省掉等待和重新选择消息的步骤。"""
+    updated = []
+    for tool in tools:
+        func = tool.get('function', {})
+        if func.get('name') == 'wait':
+            continue
+        if func.get('name') == 'reply':
+            schema = func.get('parameters', {})
+            props = dict(schema.get('properties', {}))
+            if 'chat_anlyze' not in props or 'msg_id' not in props or 'msg_id' in schema.get('required', []):
+                return None
+            # 1.5.0 在 after_response 后按 schema 过滤参数，必须保留插件补填的 msg_id。
+            props['msg_id'] = {**props['msg_id'], 'description': '请留空，系统自动关联这次 @ 的消息。'}
+            props['chat_anlyze'] = {
+                **props['chat_anlyze'],
+                'description': '用一句短话概括本条提问和必要事实，复杂问题才展开。不要复述历史或消息 ID。',
+            }
+            func = {**func, 'parameters': {**schema, 'properties': props}}
+            tool = {**tool, 'function': func}
+        updated.append(tool)
+    return updated if any(t.get('function', {}).get('name') == 'reply' for t in updated) else None
+
+
 @dataclass(eq=False)
 class Mention:
     event: str
@@ -68,13 +92,20 @@ class SothisReply(MaiBotPlugin):
         if len(matches) != 1:
             return {'action': 'continue'}
         self._planning[session_id] = target
+        # 只在当前请求副本里标记目标，不改聊天正文、日常观察或其他会话。
+        updated = list(items)
+        tools = _direct_tools(kwargs.get('tool_definitions') or [])
+        if tools is not None:
+            kwargs['tool_definitions'] = tools
+            item = updated[matches[0]]
+            note = '【本条是群友直接 @ 你的消息，请用 reply 回答本条。系统已关联目标，无需填写 msg_id。】'
+            updated[matches[0]] = {**item, 'parts': [*item.get('parts', []), {'type': 'text', 'text': '\n' + note}]}
         if target.owner:
-            # 只改本次请求的副本，不把身份说明存进聊天正文。
             index = next((i for i, item in enumerate(items) if item.get('item_type') == 'SystemMessageItem'), matches[0])
-            item = items[index]
+            item = updated[index]
             parts = [*item.get('parts', []), {'type': 'text', 'text': '\n' + target.identity()}]
-            updated = list(items)
             updated[index] = {**item, 'parts': parts}
+        if target.owner or tools is not None:
             return {'action': 'continue', 'modified_kwargs': {**kwargs, 'session_id': session_id, 'items': updated}}
         return {'action': 'continue'}
 

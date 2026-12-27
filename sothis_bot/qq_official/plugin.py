@@ -155,12 +155,22 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 return
         if not gate.claim(request):
             return
+        if (mai is not None and request.session in inflight
+                and _chat_text(bot, event, request) and not is_group_request(request.text)):
+            # 同一人连续 @ 时，前一句可能还在查群授权。只等入口放行，不等模型生成。
+            try:
+                async with asyncio.timeout(1):
+                    while previous := inflight.get(request.session):
+                        await previous.wait()
+            except TimeoutError:
+                report('mai_dispatch_busy')
+                return
         if request.session in inflight:
             if not is_download_request(request):
                 from .media import send_formatted
                 await send_formatted(bot, event, present('paging.plugin_e278b7fd', {}), pager)
             return
-        inflight[request.session] = request
+        released = inflight[request.session] = asyncio.Event()
         try:
             if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
                 return
@@ -168,8 +178,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         except Exception as exc:
             report('request_dispatch_failed', exc)
         finally:
-            if inflight.get(request.session) is request:
-                inflight.pop(request.session)
+            if inflight.get(request.session) is released:
+                inflight.pop(request.session).set()
 
     async def dispatch(bot, event, request):
         text = event.get_plaintext()
@@ -291,7 +301,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             try:
                 if mai is not None and (epoch := await mai.epoch(request)):
                     # 只让麦麦自己限制并发。等模型回答时仍能用查卡等原有功能。
-                    inflight.pop(request.session, None)
+                    inflight.pop(request.session).set()
                     answer = await mai.answer(request, epoch)
                 elif chat is not None and chat.accepts(request):
                     answer = await chat.handle(request)

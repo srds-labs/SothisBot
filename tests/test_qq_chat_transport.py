@@ -95,6 +95,18 @@ def test_passive_context_and_two_independent_groups(monkeypatch):
     asyncio.run(check())
 
 
+def test_context_waits_for_a_short_socket_write(monkeypatch):
+    async def check():
+        async with connected(monkeypatch) as (transport, ws, incoming, _):
+            async with transport._writing:
+                second = asyncio.create_task(transport.submit(GROUP, USER, SECOND, '补充一下', mention=False))
+                await asyncio.sleep(0)
+                assert not second.done() and incoming.empty()
+            assert await second is None
+            assert (await incoming.get())['message_info']['message_id'] == SECOND
+    asyncio.run(check())
+
+
 def test_owner_name_is_sender_metadata_only(monkeypatch):
     async def check():
         async with connected(monkeypatch) as (transport, ws, incoming, _):
@@ -287,6 +299,33 @@ def test_mai_omitted_target_is_bound_once_to_the_actual_mention(reply_plugin):
         assert await reply_plugin.bind_target(GROUP, items) == {'action': 'continue'}
         await reply_plugin.plan(GROUP, _history(stamp))
         assert await reply_plugin.bind_target(GROUP, items) == {'action': 'continue'}
+    asyncio.run(check())
+
+
+def test_direct_mention_plans_a_short_reply_without_selecting_an_unrelated_message(reply_plugin):
+    async def check():
+        stamp = time.time() - 1
+        props = {'chat_anlyze': {'type': 'string', 'description': '约100-200字', 'minLength': 1},
+                 'msg_id': {'type': 'string'}, 'reply_style': {'type': 'string'}}
+        tools = [{'type': 'function', 'function': {'name': name}} for name in ('reply', 'wait', 'query_memory')]
+        tools[0]['function']['parameters'] = {'type': 'object', 'properties': props, 'required': ['chat_anlyze']}
+        history = _history(stamp)
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp))
+        assert await reply_plugin.plan(OTHER, history, tool_definitions=tools) == {'action': 'continue'}
+        result = await reply_plugin.plan(GROUP, history, tool_definitions=tools, selected_history_count=1)
+        changed = result['modified_kwargs']
+        assert changed['selected_history_count'] == 1
+        assert '本条' in changed['items'][0]['parts'][-1]['text']
+        assert [t['function']['name'] for t in changed['tool_definitions']] == ['reply', 'query_memory']
+        schema = changed['tool_definitions'][0]['function']['parameters']
+        assert schema['required'] == ['chat_anlyze']
+        assert '留空' in schema['properties']['msg_id']['description']
+        assert schema['properties']['chat_anlyze']['minLength'] == 1
+        assert '一句' in schema['properties']['chat_anlyze']['description']
+        assert len(tools) == 3 and 'msg_id' in props and props['chat_anlyze']['description'] == '约100-200字'
+        assert history == _history(stamp)
+        result = await reply_plugin.bind_target(GROUP, _reply_call(chat_anlyze='问好'))
+        assert result['modified_kwargs']['output_items'] == _reply_call(chat_anlyze='问好', msg_id=EVENT)
     asyncio.run(check())
 
 

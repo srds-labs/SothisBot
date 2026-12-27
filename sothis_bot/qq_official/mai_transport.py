@@ -49,6 +49,7 @@ class MaiTransport:
         self._headers = {'platform': 'sothis', 'authorization': token}
         self._runner = None
         self._socket = None
+        self.connection_epoch = 0
         self._writing = asyncio.Lock()
         self._pending: dict[tuple[str, str], asyncio.Future] = {}
 
@@ -78,6 +79,7 @@ class MaiTransport:
                     async with session.ws_connect(
                         self._url, headers=self._headers, heartbeat=20, max_msg_size=65536,
                     ) as ws:
+                        self.connection_epoch += 1
                         self._socket = ws
                         try:
                             async for frame in ws:
@@ -128,8 +130,6 @@ class MaiTransport:
         key = group, event_id
         if (not self.connected or not all(_DIGEST.fullmatch(v) for v in (group, user, event_id))
                 or key in self._pending or not text.strip() or len(text) > 2000):
-            return None
-        if not mention and self._writing.locked():
             return None
         socket = self._socket
         future = None

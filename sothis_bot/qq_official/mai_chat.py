@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .chat import _digest, _verified
@@ -11,6 +12,17 @@ from .mai_gateway import MaiGateway
 from .mai_scope import MaiScope
 from .mai_transport import MaiTransport
 from .preview import report
+
+
+@dataclass
+class _Room:
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    count: int = 0
+
+
+_QUEUE_TIMEOUT = 60
+_ROOM_LIMIT = 4
+_TOTAL_LIMIT = 12
 
 
 def _owner_names(home, admins):
@@ -45,7 +57,8 @@ class MaiChat:
         self._heartbeat = None
         self._listening = False
         self._gate = EventGate()
-        self._pending = set()
+        self._rooms: dict[str, _Room] = {}
+        self._slots = asyncio.Semaphore(3)
 
     def _status(self):
         if not self.transport.connected:
@@ -156,16 +169,33 @@ class MaiChat:
         if len(text) > 2000:
             return '这条消息太长了，请控制在 2000 字以内。'
         group = self._group(request)
-        if group in self._pending or len(self._pending) >= 3:
+        # 麦麦每个会话一次只关联一个回复目标。同群排队，不占用其他群的生成名额。
+        if sum(room.count for room in self._rooms.values()) >= _TOTAL_LIMIT:
+            report('mai_queue_full')
             return None
-        self._pending.add(group)
+        room = self._rooms.setdefault(group, _Room())
+        if room.count >= _ROOM_LIMIT:
+            report('mai_room_full')
+            return None
+        room.count += 1
+        connection = self.transport.connection_epoch
         try:
-            result = await self._send(request, mention=True)
+            async with asyncio.timeout(_QUEUE_TIMEOUT) as waiting, room.lock, self._slots:
+                waiting.reschedule(None)  # 出队后使用传输层自己的单轮超时。
+                if (await self.epoch(request) != epoch or self._status() != 'ready'
+                        or connection != self.transport.connection_epoch):
+                    return None
+                result = await self._send(request, mention=True)
+        except TimeoutError:
+            report('mai_queue_timeout')
+            return None
         except Exception as exc:
             report('mai_reply_failed', exc)
             return None
         finally:
-            self._pending.discard(group)
+            room.count -= 1
+            if not room.count:
+                self._rooms.pop(group, None)
         if not result or not result.strip() or await self.epoch(request) != epoch:
             return None
         return result
