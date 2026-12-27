@@ -31,6 +31,10 @@ def quoted_author(data):
     if not isinstance(elements, list):
         return Quote(index)
     matches = [e for e in elements if isinstance(e, dict) and e.get('msg_idx') == index]
+    if len(matches) > 1 or (matches and matches[0].get('group_openid')
+                            and matches[0]['group_openid'] != data.get('group_openid')):
+        # 有冲突的引用不能再回退到本群缓存，尤其不能用于群管理。
+        return Quote()
     if len(matches) != 1 or not isinstance(matches[0].get('author'), dict):
         return Quote(index)
     author = matches[0]['author']

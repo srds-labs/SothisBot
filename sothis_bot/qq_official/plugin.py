@@ -70,6 +70,7 @@ def _chat_output(text):
 
 def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None, mai=None):
     from .mai_replies import ReplyIndex
+    from .mai_mute import MaiMute
     replies = ReplyIndex()
     pager = ReplyPager()
     catalog = None
@@ -77,6 +78,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         from sothis_bot.services.card_catalog import CardCatalog
         catalog = CardCatalog(config.catalog_path)
     queries = queries or Queries(catalog, image_loader=image_loader)
+    moderation = MaiMute(mai, config.admins, queries.state) if mai is not None else None
     results = ResultDelivery(pager)
     replays = ReplayVideos(results)
     from .alias_choices import AliasChoices, COMMANDS as alias_commands
@@ -143,6 +145,15 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 dialog = replies.dialog(bot, event)
             addressed = _addressed(event) or (dialog is not None and dialog.reply_to_me)
             command, argument = parse_command(request.text)
+            if moderation is not None and not robot and getattr(bot, 'interaction', None) is None:
+                try:
+                    if await moderation.handle(bot, event, request, dialog):
+                        return
+                except Exception as exc:
+                    report('mai_mute_failed', exc)
+                    # 管理指令不转给聊天模型猜结果，普通消息仍走原有功能。
+                    if '禁' in request.text:
+                        return
             # 与群内撤销按钮共用已验证的机器人管理员，QQ群角色不授予权限。
             # 在去重、忙碌提示和聊天观察前拦截，避免普通群员触发任何回复。
             if command == '群码' and not argument and request.actor.opaque_id not in config.admins:
