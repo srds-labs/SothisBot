@@ -13,6 +13,7 @@
 - 旧配置保留原截止日。已有麦麦密钥时用菜单 4 或 `--renew` 切换长期或限时，`--disable` 撤下凭据。配置会重启官方 QQ，模型配置共用一份，后台群列表不变。未接线时仍能管理群，聊天内容不会送进麦麦。
 - [人设与表达](https://bot.xyk.one/#maimai-persona)和[群友记忆](https://bot.xyk.one/#maimai-memory)复用 Sothis 管理登录。前者编辑全局昵称及人设，选中方案后保存或启用才生效。原生后台和网页同时编辑时，请先复制未保存的内容，再重新载入。写入使用麦麦已有的 TOML 编辑器，原子替换配置，保留上一版人设相关字段到 `~/sothis-mai/persona.previous.json`，由麦麦热加载。
 - 群友列表只显示已添加群里麦麦记录过的成员，使用麦麦记录的称呼或群友代号。暂停的群仍可查看，移除后不再展示。自动印象来自该成员最新的画像快照，刚加入时可能为空。手动记忆优先，恢复自动只清除该成员的手动覆盖。页面不展示聊天记录，不请求模型生成新画像。麦麦升级时需核对 1.5 的 `person_info`、`mai_messages`、`person_profile_snapshots` 和 `person_profile_overrides` 结构及读取方式。
+- 可选的 `~/.config/sothis-qq/maimai-owner.json` 仅存主人称呼 `name` 和指定管理员的 `admin_digest`，摘要由 `chat._digest('maimai-owner', member_openid)` 生成。服务启动时与已验证的管理员名单取交集。匹配的真人新消息会把称呼作为昵称和群名片交给麦麦，正文和分群身份不变。其他群友、其他机器人及未匹配账号仍使用代号。更改绑定后重启官方 QQ 服务即可，无需重写历史或修改权限。移走文件并重启即可停用。
 - [原版详细设置](https://bot.xyk.one/config/bot?tab=bot)、[学习](https://bot.xyk.one/resource/learning)、[通讯录](https://bot.xyk.one/resource/person)和[机器人管理](https://bot.xyk.one/bots)使用同一 Sothis 管理员会话。登录后由服务器向本机麦麦换取一次性登录，浏览器不保留麦麦票据。退出任一后台都会注销该会话。原版页面可以管理插件、文件和服务，仅限可信管理员使用。管理 QQ 测试群仍走 Sothis 的「测试群」页。
 - 原生 WebUI 只监听回环地址。认证、网络、模型供应商、原始 TOML、插件私密配置和含凭据的整包迁移仍用启动器选 2，临时建立本机 SSH 转发，使用期间保持终端打开。不要给麦麦填写真实上游 Key，不要开启其他适配器或跨群共享。
 - Sothis 桥接身份保留在 `bot.platforms = ["sothis:sothis"]`，备用 `bot.qq_account` 留空。旧实例仅在确认平台为 `sothis`、身份已在该列表且备用值为 `sothis` 后清空重复值。麦麦 1.5.0 内置聊天室会将备用值转成数字读取头像。此项可热加载。

@@ -17,7 +17,10 @@ async def _reject_redirect(*_):
     raise aiohttp.ClientError
 
 
-def _message(group, user, event_id, text, mention):
+def _message(group, user, event_id, text, mention, nickname=None):
+    sender = {'user_id': user, 'user_nickname': nickname or '群友' + user[:6]}
+    if nickname:
+        sender['user_cardname'] = nickname
     segments = [{'type': 'text', 'data': text}]
     if mention:
         segments.insert(0, {'type': 'at', 'data': 'sothis'})
@@ -26,7 +29,7 @@ def _message(group, user, event_id, text, mention):
         'message_info': {
             'platform': 'sothis', 'message_id': event_id, 'time': time.time(),
             'group_info': {'group_id': group, 'group_name': '测试群'},
-            'user_info': {'user_id': user, 'user_nickname': '群友' + user[:6]},
+            'user_info': sender,
             'additional_config': {'at_bot': mention},
         },
         'message_segment': {'type': 'seglist', 'data': segments},
@@ -116,7 +119,8 @@ class MaiTransport:
         except (ValueError, TypeError, KeyError, RecursionError):
             return
 
-    async def submit(self, group: str, user: str, event_id: str, text: str, *, mention: bool) -> str | None:
+    async def submit(self, group: str, user: str, event_id: str, text: str, *, mention: bool,
+                     nickname: str | None = None) -> str | None:
         key = group, event_id
         if (not self.connected or not all(_DIGEST.fullmatch(v) for v in (group, user, event_id))
                 or key in self._pending or not text.strip() or len(text) > 2000):
@@ -133,7 +137,7 @@ class MaiTransport:
                 async with asyncio.timeout(0.5), self._writing:
                     if socket is not self._socket:
                         return None
-                    await socket.send_json(_message(group, user, event_id, text, mention))
+                    await socket.send_json(_message(group, user, event_id, text, mention, nickname))
                 if future is not None:
                     return await future
         except (aiohttp.ClientError, OSError, TimeoutError):

@@ -104,7 +104,7 @@ def main():
         if (Path.home() / 'sothis-mai/instance/gateway.json').is_file():
             try:
                 from sothis_bot.qq_official.mai_chat import load_mai
-                mai = load_mai(Path.home(), config.app_id, account if for_mai else None)
+                mai = load_mai(Path.home(), config.app_id, account if for_mai else None, admins=config.admins)
                 if mai:
                     services['mai'] = mai
                     driver.on_startup(mai.start)

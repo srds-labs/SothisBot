@@ -13,10 +13,32 @@ from .mai_transport import MaiTransport
 from .preview import report
 
 
+def _owner_names(home, admins):
+    """称呼只绑定到指定的已验证账号，换管理员时不转移，也不授予权限。"""
+    path = home / '.config/sothis-qq/maimai-owner.json'
+    try:
+        if not path.is_file():
+            return {}
+        if path.resolve() != path.absolute() or path.stat().st_size > 1024:
+            raise ValueError
+        data = json.loads(path.read_bytes())
+        name = data['name']
+        if (not isinstance(name, str) or not 1 <= len(name) <= 32
+                or not name.isprintable() or name != name.strip()):
+            raise ValueError
+        for account in admins:
+            if _digest('maimai-owner', account) == data['admin_digest']:
+                return {account: name}
+    except (OSError, ValueError, TypeError, KeyError):
+        report('mai_owner_config_invalid')
+    return {}
+
+
 class MaiChat:
-    def __init__(self, home: Path, app, service, connection):
+    def __init__(self, home: Path, app, service, connection, *, admins=()):
         self.scope = MaiScope(home)
         self.app = app
+        self._names = _owner_names(home, admins)
         self.service = service
         self.transport = MaiTransport(connection['bot_id'], connection['token'])
         self.gateway = MaiGateway(connection['model_token'], service, self.scope)
@@ -98,12 +120,15 @@ class MaiChat:
 
     async def _send(self, request, *, mention, robot=False):
         group = self._group(request)
+        if group is None:
+            return None
         user = _digest('bot' if robot else 'member', request.actor.key)
         event = _digest(group, user, request.event_id)
         text = request.text.strip()
         if robot:
             text = '【其他机器人发言，仅作背景】' + text
-        return await self.transport.submit(group, user, event, text, mention=mention)
+        nickname = None if robot else self._names.get(request.actor.opaque_id)
+        return await self.transport.submit(group, user, event, text, mention=mention, nickname=nickname)
 
     async def observe(self, request, *, robot=False):
         if (self._status() != 'ready' or not 0 < len(request.text.strip()) <= 1970
@@ -146,12 +171,12 @@ class MaiChat:
         return result
 
 
-def load_mai(home, app, service):
+def load_mai(home, app, service, *, admins=()):
     path = home / 'sothis-mai/instance/gateway.json'
     try:
         if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
             return None
-        return MaiChat(home, app, service, json.loads(path.read_bytes()))
+        return MaiChat(home, app, service, json.loads(path.read_bytes()), admins=admins)
     except Exception as exc:
         report('mai_disabled', exc)
         return None

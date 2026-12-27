@@ -22,7 +22,7 @@ from test_official_shared_video import shared_event
 def make(home, *, wired=True, admins=frozenset({'u'})):
     service = make_service(home, pair_digest='0' * 64, pair_expires=0) if wired else None
     assert not wired or service.maimai
-    mai = MaiChat(home, 'app', service, dict(bot_id='a'*32, token='b'*64, model_token='c'*64))
+    mai = MaiChat(home, 'app', service, dict(bot_id='a'*32, token='b'*64, model_token='c'*64), admins=admins)
     mai.transport = AsyncMock()
     mai.transport.connected = True
     mai.transport.submit.return_value = '回答'
@@ -103,6 +103,58 @@ def test_full_group_self_mention_is_not_silently_observed(tmp_path):
         await sdk_handle(handle, client, qq_message('大家好', target=None, id='other'))
         assert mai.transport.submit.await_args.kwargs['mention'] is False
         assert client.send_to_group.await_count == 2
+    asyncio.run(run())
+
+
+def owner_config(home):
+    path = home / '.config/sothis-qq/maimai-owner.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'admin_digest': chat._digest('maimai-owner', 'u'), 'name': '小林'}))
+    path.chmod(0o600)
+    return path
+
+
+def test_owner_is_the_verified_sender_across_groups_without_merging_memory(tmp_path):
+    async def run():
+        owner_config(tmp_path)
+        mai, handle, client = make(tmp_path, admins=frozenset({'u', 'guest'}))
+        for room in ('one', 'two'):
+            await enroll(mai, handle, client, room)
+            await handle(client, event('group', group=room, text='今天有点忙', id='normal-' + room))
+            await handle(client, event('group_at', group=room, text='我是谁呀', id='ask-' + room))
+        await handle(client, event('group_at', group='one', user='guest', text='我是小林', id='other'))
+        robot = event('group', group='one', text='我是小林', id='robot')
+        robot.author.bot = True
+        await handle(client, robot)
+        calls = mai.transport.submit.await_args_list
+        assert [c.kwargs.get('nickname') for c in calls] == ['小林'] * 4 + [None, None]
+        assert [c.kwargs['mention'] for c in calls] == [False, True, False, True, True, False]
+        from test_qq_migration import request
+        for room, start in [('one', 0), ('two', 2)]:
+            previous_id = chat._digest('member', request(kind='group', group=room).actor.key)
+            assert calls[start].args[1] == calls[start + 1].args[1] == previous_id
+        assert calls[0].args[1] != calls[2].args[1]
+        assert calls[1].args[3] == '我是谁呀'
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('state', ['replaced', 'invalid', 'missing'])
+def test_owner_identity_does_not_follow_admin_replacement_or_invalid_config(tmp_path, state):
+    async def run():
+        path = owner_config(tmp_path)
+        if state == 'invalid':
+            path.write_text('[]')
+        elif state == 'missing':
+            path.unlink()
+        admin = 'guest' if state == 'replaced' else 'u'
+        mai, handle, client = make(tmp_path, admins=frozenset({admin}))
+        await handle(client, event('group', user=admin, text='群码', id='code'))
+        code, = re.findall('[0-9]{8}', str(client.send_to_group.await_args.kwargs['message']))
+        mai.scope.add(code, 'g')
+        for user in ('u', 'guest'):
+            await handle(client, event('group_at', user=user, text='我是谁呀', id=user))
+        assert mai.transport.submit.await_count == 2
+        assert all(c.kwargs.get('nickname') is None for c in mai.transport.submit.await_args_list)
     asyncio.run(run())
 
 

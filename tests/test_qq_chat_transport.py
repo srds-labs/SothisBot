@@ -95,6 +95,23 @@ def test_passive_context_and_two_independent_groups(monkeypatch):
     asyncio.run(check())
 
 
+def test_owner_name_is_sender_metadata_only(monkeypatch):
+    async def check():
+        async with connected(monkeypatch) as (transport, ws, incoming, _):
+            await transport.submit(GROUP, USER, EVENT, '今天好冷', mention=False, nickname='小林')
+            passive = await incoming.get()
+            active = asyncio.create_task(transport.submit(GROUP, USER, SECOND, '我是谁呀', mention=True, nickname='小林'))
+            addressed = await incoming.get()
+            for payload in (passive, addressed):
+                assert payload['message_info']['user_info'] == {
+                    'user_id': USER, 'user_nickname': '小林', 'user_cardname': '小林',
+                }
+            assert addressed['message_segment']['data'][-1] == {'type': 'text', 'data': '我是谁呀'}
+            await ws.send_json(reply(GROUP, SECOND, '小林呀'))
+            assert await active == '小林呀'
+    asyncio.run(check())
+
+
 def test_no_unrelated_or_untrusted_output(monkeypatch):
     async def check():
         async with connected(monkeypatch) as (transport, ws, incoming, _):
