@@ -1,16 +1,22 @@
 """官方 QQ 麦麦接入。全程使用临时授权、模拟服务及合成群事件。"""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import re
 from unittest.mock import AsyncMock, patch
 
+from nonebot.adapters.qq.bot import _check_at_me, _check_reply
+from nonebot.adapters.qq.models import Dispatch
+import pytest
+
 from scripts import setup_qq_chat
 from sothis_bot.qq_official import chat, plugin
 from sothis_bot.qq_official.config import PilotConfig
+from sothis_bot.qq_official.gateway import SothisQQAdapter
 from sothis_bot.qq_official.mai_chat import MaiChat
 from test_qq_chat import make_service
 from test_qq_migration import bot, event
+from test_official_shared_video import shared_event
 
 
 def make(home, *, wired=True):
@@ -29,6 +35,101 @@ async def enroll(mai, handle, client, room):
     await handle(client, event('group_at', group=room, text='群码', id='pair-' + room))
     code, = re.findall('[0-9]{8}', str(client.send_to_group.await_args.kwargs['message']))
     mai.scope.add(code, room)
+
+
+def qq_message(text, *, kind='group', target='self', **fields):
+    mentions = [] if target is None else [dict(
+        scope='single', id='QQMENTION', member_openid='MEMBERID', username='Sothis',
+        bot=True, is_you=target == 'self')]
+    return shared_event(kind, content=text, message_type=0, ark_data=None,
+                        mentions=mentions, **fields)
+
+
+@pytest.mark.parametrize('kind', ['GROUP_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE'])
+def test_gateway_accepts_group_openid_without_legacy_group_id(kind):
+    data = dict(id='synthetic', group_openid='g', content='群码', message_type=0,
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                author=dict(id='u', member_openid='u', member_role='member', bot=False))
+    payload = Dispatch.model_validate(dict(op=0, s=1, t=kind, d=data))
+    incoming = SothisQQAdapter.payload_to_event(payload)
+    assert incoming.group_openid == incoming.group_id == 'g'
+    assert 'group_id' not in payload.data
+    existing = payload.model_copy(update={'data': dict(data, group_id='original')})
+    assert SothisQQAdapter.payload_to_event(existing).group_id == 'original'
+
+
+async def sdk_handle(handle, client, incoming):
+    # 与 Bot.handle_event 同序。全量事件去掉首尾 @ 后仍是 GroupMessageCreateEvent。
+    from types import SimpleNamespace
+    client.self_info = SimpleNamespace(id='BOTID', username='Sothis')
+    await _check_reply(client, incoming)
+    _check_at_me(client, incoming)
+    await handle(client, incoming)
+
+
+@pytest.mark.parametrize('kind,text,target', [
+    ('group', '<@QQMENTION> 群码', 'self'),
+    ('group', '<qqbot-at-user id="QQMENTION" /> /群码', 'self'),
+    ('group', '群码', 'self'),
+    ('group', '<@MEMBERID> 群码', 'self'),
+    ('group_at', ' /群码', None),
+    ('group', '群码', None),
+])
+def test_issue_code_through_sdk_full_group_and_at_events(tmp_path, kind, text, target):
+    async def run():
+        mai, handle, client = make(tmp_path, wired=False)
+        incoming = qq_message(text, kind=kind, target=target)
+        await sdk_handle(handle, client, incoming)
+        client.send_to_group.assert_awaited_once()
+        sent = client.send_to_group.await_args.kwargs
+        assert sent['group_openid'] == 'g' and sent['msg_id'] == incoming.id
+        code, = re.findall('[0-9]{8}', str(sent['message']))
+        assert not mai.scope.active()
+        mai.scope.add(code, '模拟群')
+        await sdk_handle(handle, client, qq_message('<@QQMENTION> 麦麦状态', id='status'))
+        assert '没有接通模型' in str(client.send_to_group.await_args.kwargs['message'])
+        mai.transport.submit.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_full_group_self_mention_is_not_silently_observed(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        await sdk_handle(handle, client, qq_message('<@QQMENTION> 你好'))
+        assert mai.transport.submit.await_args.kwargs['mention'] is True
+        assert str(client.send_to_group.await_args.kwargs['message']) == '回答'
+        await sdk_handle(handle, client, qq_message('大家好', target=None, id='other'))
+        assert mai.transport.submit.await_args.kwargs['mention'] is False
+        assert client.send_to_group.await_count == 2
+    asyncio.run(run())
+
+
+def test_slash_status_stays_local_with_model_ready(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        await sdk_handle(handle, client, qq_message('<@MEMBERID> /麦麦状态'))
+        mai.transport.submit.assert_not_awaited()
+        assert str(client.send_to_group.await_args.kwargs['message']) == '本群已接入麦麦。'
+    asyncio.run(run())
+
+
+def test_code_does_not_respond_to_foreign_mentions_quotes_bots_or_private(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        foreign = qq_message('<@QQMENTION> 群码', target='other')
+        robot = qq_message('群码', id='loop')
+        robot.author.bot = True
+        quoted = qq_message('群码', id='quoted', reply=dict(msg_idx='old', content='群码', message_type=0))
+        for incoming in [foreign, robot, quoted, qq_message('<@all> 群码', id='everyone')]:
+            await sdk_handle(handle, client, incoming)
+        await handle(client, event('c2c', text='群码'))
+        client.send_to_group.assert_not_awaited()
+        client.send_to_c2c.assert_not_awaited()
+        mai.transport.submit.assert_not_awaited()
+        assert not mai.scope.path.exists()
+    asyncio.run(run())
 
 
 def test_explicit_multiple_rooms_only_and_no_original_command_or_bot_loop(tmp_path):

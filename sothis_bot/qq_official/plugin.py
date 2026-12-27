@@ -1,4 +1,6 @@
 """事件绑定的查询与媒体回复；不启动旧入口后台采集，也不继承旧管理权限。"""
+from dataclasses import replace
+
 from .output_templates import present
 from nonebot import on_message, on_notice
 from nonebot.adapters.qq import Bot
@@ -20,11 +22,23 @@ from .media import NamedFileBot
 import asyncio
 
 
-def _chat_text(bot, event, request, *, background=False):
-    """只允许群成员直接 @ 机器人的纯文本。回调也会合成群 @ 事件。"""
+_MAI_CONTROLS = {'群码', '麦麦状态'}
+
+
+def _addressed(event):
+    # QQ 全量推送时，点选 @ 仍是普通群事件，SDK 还会移除首尾的 @ 段。
+    # 只认平台明确标记的本机器人，不能用回复引用也会设置的 to_me。
+    return isinstance(event, GroupAtMessageCreateEvent) or (
+        isinstance(event, GroupMessageCreateEvent)
+        and any(m.scope == 'single' and m.is_you for m in event.mentions or ())
+    )
+
+
+def _chat_text(bot, event, request, *, background=False, control=False):
+    """只允许群成员直接 @ 机器人发起聊天。群码和状态是本地命令。"""
     from sothis_bot.services.link_targets import URL
     if (not isinstance(event, GroupMessageCreateEvent)
-            or (not background and (not isinstance(event, GroupAtMessageCreateEvent) or event.author.bot))
+            or (not background and (event.author.bot or (not control and not _addressed(event))))
             or getattr(bot, 'interaction', None) is not None
             or event.message_type not in (None, 0) or event.msg_elements or event.reply
             or getattr(event, 'message_reference', None) or getattr(event, 'ark_data', None)
@@ -36,9 +50,12 @@ def _chat_text(bot, event, request, *, background=False):
     # 适配器可能补入当前机器人的 mention。其他机器人也可能被提及。
     if any(m.scope != 'single' or not m.is_you for m in event.mentions or ()):
         return False
+    self_ids = {str(bot.self_id)}
+    for mention in event.mentions or ():
+        self_ids.update((mention.id, mention.member_openid))
     return all(part.type == 'text' or (
         part.type == 'mention_user'
-        and (part.data.get('is_bot') or part.data['user_id'] == str(bot.self_id))
+        and (part.data.get('is_bot') or part.data['user_id'] in self_ids)
     ) for part in event.get_message())
 
 
@@ -105,10 +122,13 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             return
         if isinstance(event, GroupMessageCreateEvent):
             robot = getattr(event.author, 'bot', False)
-            if robot or (request.shared_video is None and not isinstance(event, GroupAtMessageCreateEvent) and not is_group_request(
+            addressed = _addressed(event)
+            command, argument = parse_command(request.text)
+            control = mai is not None and command in _MAI_CONTROLS and not argument
+            if robot or (request.shared_video is None and not addressed and not control and not is_group_request(
                     request.text, price_active=(price_backend is not None and price_backend.active(key))
                     or (queries.price_reports is not None and queries.price_reports.active(request.session)))):
-                if (mai is not None and not isinstance(event, GroupAtMessageCreateEvent)
+                if (mai is not None and not addressed and not control
                         and request.actor.opaque_id != str(bot.self_id)
                         and request.text.strip() not in {'群码', '麦麦状态', '聊天额度', '清空对话'}
                         and not request.text.lstrip().startswith(('/', '／', '!', '#', 'sothis-qq:', '配对聊天'))
@@ -139,11 +159,16 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
     async def dispatch(bot, event, request):
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
-        if mai is not None and text.strip() in {'群码', '麦麦状态'} and _chat_text(bot, event, request):
-            if text.strip() == '群码':
+        if mai is not None and command in _MAI_CONTROLS and not argument and isinstance(event, GroupMessageCreateEvent):
+            if not _chat_text(bot, event, request, control=True):
+                report('mai_control_filtered')
+                return
+            if command == '群码':
+                report('mai_code_requested')
                 response = await mai.issue(request)
             elif epoch := await mai.epoch(request):
-                response = await mai.answer(request, epoch)
+                # 带斜杠的状态查询也只走本地分支。
+                response = await mai.answer(replace(request, text=command), epoch)
             else:
                 response = '本群未启用麦麦。'
             if response:

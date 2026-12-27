@@ -76,7 +76,12 @@ class SothisQQAdapter(Adapter):
     @staticmethod
     def payload_to_event(payload):
         from .shared_video import shared_video, shared_card_metadata
-        message = payload.type in {'GROUP_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE', 'C2C_MESSAGE_CREATE'}
+        group = payload.type in {'GROUP_MESSAGE_CREATE', 'GROUP_AT_MESSAGE_CREATE'}
+        message = group or payload.type == 'C2C_MESSAGE_CREATE'
+        # 官方事件只保证 group_openid，SDK 1.7.4 还要求旧字段 group_id。
+        # 只补缺少的旧字段，实际鉴权和回复仍绑定原始 group_openid。
+        if group and 'group_id' not in payload.data and payload.data.get('group_openid'):
+            payload = payload.model_copy(update={'data': {**payload.data, 'group_id': payload.data['group_openid']}})
         target = shared_video(payload.data) if message else None
         title, cover = shared_card_metadata(payload.data) if target == '' else ('', '')
         if target == '':
