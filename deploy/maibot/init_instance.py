@@ -14,8 +14,9 @@ import tomlkit
 
 
 def configure_bot(config, token):
+    # 麦麦原版聊天室用 int(qq_account) 取头像，非数字的桥接身份只放在 platforms。
     config['bot'].update(
-        platform='sothis', qq_account='sothis', platforms=['sothis:sothis'], nickname='Sothis',
+        platform='sothis', qq_account='', platforms=['sothis:sothis'], nickname='Sothis',
     )
     config['personality'].update(
         personality='你是 Sothis，和朋友一起玩游戏王的 AI 群友。说话自然，能接梗，也知道什么时候该认真。',

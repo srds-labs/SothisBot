@@ -9,6 +9,10 @@
 .top-links a:hover{text-decoration:underline}
 #mai-panel{max-width:900px;margin:auto;font-size:14px}
 #mai-panel .intro{margin-bottom:12px}
+.mai-entry{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mai-entry a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--green);color:#fff;text-decoration:none;font-weight:600}
+.mai-entry a:hover{filter:brightness(.9)}
+@media(max-width:540px){#mai-panel .intro{flex-direction:column;align-items:stretch;gap:14px}.mai-entry{justify-content:space-between}}
 #mai-nav{display:flex;gap:24px;margin:0 0 20px;padding:0;border-bottom:1px solid #cddbd2}
 #mai-nav a{padding:12px 4px;color:var(--muted);border-bottom:3px solid transparent;text-decoration:none;line-height:1.6;white-space:nowrap}
 #mai-nav a:is(:hover,[aria-current]){color:var(--green)}

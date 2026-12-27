@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from sothis_bot.services.mycard_archive.admin_auth import AdminAuth, LoginLimited, LoginRejected, SESSION_SECONDS
+from .mai_dashboard import MaiDashboard, handles as native_path
 from .mai_memory import MaiMemory, MemoryConflict
 from .mai_persona import MaiPersona, PersonaError
 from .mai_scope import MaiScope, ScopeError
@@ -108,6 +109,8 @@ def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_st
         # 路径由部署配置给出，只读复用 MyCard 密码，绝不复制或重设密码。
         auth.password_path = Path(os.environ['SOTHIS_EDITOR_PASSWORD_FILE'])
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    dashboard = MaiDashboard(store.home, auth, COOKIE, origin, STATIC / 'index.html')
+    app.router.add_websocket_route('/api/host/bots/{bot_id}/proxy/api/webui/ws', dashboard.websocket)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_body(request, error):
@@ -116,6 +119,8 @@ def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_st
 
     @app.middleware('http')
     async def protect(request, call_next):
+        if native_path(request.scope['path']):
+            return await dashboard.http(request)
         limit = 2_000_000 if request.url.path == '/api/source' else 65536
         if request.method not in {'GET', 'HEAD'} and request.headers.get('origin') != origin:
             response = JSONResponse({'detail': '请求来源无效'}, status_code=403)
@@ -187,6 +192,7 @@ def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_st
     @app.post('/api/logout')
     async def logout(request: Request, response: Response):
         await asyncio.to_thread(auth.logout, request.cookies.get(COOKIE))
+        await dashboard.sessions.revoke(request.cookies.get(COOKIE))
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite='strict', path='/')
         return {'authenticated': False}
 

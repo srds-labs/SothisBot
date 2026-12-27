@@ -11,8 +11,19 @@ async function api(path, body) {
   return result;
 }
 const maiPanel = createMaiPanel($, el, api);
+// 原版后台深链接未登录时由服务器返回这个登录页，登录后原地加载目标页。
+const nativeMai = location.pathname !== '/';
 function maiPage() { return !!maiPanel.page(); }
 function heading() {
+  if (nativeMai) {
+    document.title = 'Sothis Bot · 麦麦原版后台';
+    $('brand-section').textContent = '麦麦管理';
+    $('mai-link').href = '/#maimai';
+    $('login-title').textContent = '麦麦原版后台';
+    $('login-note').textContent = '使用 Sothis 管理员登录，继续打开麦麦。';
+    $('login-submit').textContent = '登录并打开';
+    return;
+  }
   const mai = maiPage();
   const title = mai ? '麦麦管理 · ' + maiPanel.page().textContent : '功能与文案';
   document.title = 'Sothis Bot · ' + title;
@@ -102,6 +113,7 @@ function inline(parent, text) {
 function renderPreview(text, mode, id='preview') { const root=$(id); root.replaceChildren(); if(mode!=='markdown'){root.textContent=text;return;} for(const line of text.split('\n')) {const head=line.match(/^(#{1,3})\s+(.*)$/);const quote=line.startsWith('> ');const node=el(head?'h'+head[1].length:quote?'blockquote':'p'); inline(node,head?head[2]:quote?line.slice(2):line||'\u00a0');root.append(node);} }
 function queuePreview() { const seq=++previewSeq; clearTimeout(previewTimer); previewTimer=setTimeout(async()=>{try{ const result=await api('preview',{key,spec:copy(readSpec()),example:exampleId});if(seq===previewSeq){renderPreview(result.context,result.context_mode);$('context-title').textContent='整条回复预览 · '+result.root_label;$('part-preview-box').hidden=result.root_key===key;renderPreview(result.text,result.mode,'part-preview');$('example').value=result.example;$('preview-note').textContent=(result.unrepresented?'当前例子不会触发这一段，下方单独显示本段。':'示例数据为虚构；预览包含本功能已保存的其他草稿。')+' '+result.media_note;renderVariables(result.values);renderParts(result.values);}}catch(error){if(seq===previewSeq)$('preview').textContent=error.message;}},250); }
 async function load() {
+  if (nativeMai) { location.reload(); return; }
   if (maiPage()) {
     $('workspace').hidden = true;
     $('login').hidden = true;
