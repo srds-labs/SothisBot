@@ -1,0 +1,15 @@
+{
+  "manifest_version": 2,
+  "id": "sothis.reply",
+  "version": "1.0.0",
+  "name": "Sothis 回复关联",
+  "description": "在麦麦发送给 Sothis 的消息中保留原始回复目标。",
+  "author": {"name": "SRDS Labs", "url": "https://github.com/srds-labs"},
+  "license": "NOASSERTION",
+  "urls": {"repository": "https://github.com/srds-labs/SothisBot"},
+  "host_application": {"min_version": "1.5.0", "max_version": "1.5.0"},
+  "sdk": {"min_version": "2.24.0", "max_version": "2.99.99"},
+  "dependencies": [],
+  "capabilities": [],
+  "i18n": {"default_locale": "zh-CN", "supported_locales": ["zh-CN"]}
+}

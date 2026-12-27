@@ -3,8 +3,10 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -12,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from sothis_bot.services.mycard_archive.admin_auth import AdminAuth, LoginLimited, LoginRejected, SESSION_SECONDS
+from .mai_scope import MaiScope, ScopeError
 from .output_templates import Store, SCHEMA, default, draft, present, validate
 
 COOKIE = '__Host-sothis_editor'
@@ -45,6 +48,21 @@ class QQPreview(BaseModel):
     revision: int = Field(ge=0)
 
 
+class AddMaiGroup(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    operation: Literal['add']
+    code: str = Field(max_length=8)
+    label: str = Field(default='', max_length=32)
+
+
+class ChangeMaiGroup(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    operation: Literal['rename', 'pause', 'resume', 'remove']
+    id: int = Field(gt=0, le=2**53-1)
+    revision: int = Field(ge=0, le=2**53-1)
+    label: str = Field(default='', max_length=32)
+
+
 class SourceRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     operation: str
@@ -57,6 +75,7 @@ class SourceRequest(BaseModel):
 
 def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_store=None):
     store = store or Store()
+    mai_scope = MaiScope(store.home)
     from .source_editor import SourceStore, check
     source_store = source_store or SourceStore(store.home)
     if auth is None:
@@ -120,7 +139,7 @@ def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_st
 
     @app.get('/assets/{name}')
     async def asset(name: str):
-        if name not in {'editor.css', 'editor.js', 'source.js'}:
+        if name not in {'editor.css', 'editor.js', 'source.js', 'maimai.js'}:
             raise HTTPException(404)
         return FileResponse(STATIC / name)
 
@@ -152,6 +171,31 @@ def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_st
     async def templates(request: Request):
         await require(request)
         return await asyncio.to_thread(state)
+
+    async def mai_listing():
+        try:
+            return await asyncio.to_thread(mai_scope.listing)
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, '暂时无法读取麦麦群列表') from None
+
+    @app.get('/api/maimai')
+    async def mai_groups(request: Request):
+        await require(request)
+        return await mai_listing()
+
+    @app.post('/api/maimai')
+    async def mai_change(body: AddMaiGroup | ChangeMaiGroup, request: Request):
+        await require(request)
+        try:
+            if isinstance(body, AddMaiGroup):
+                await asyncio.to_thread(mai_scope.add, body.code, body.label)
+            else:
+                await asyncio.to_thread(mai_scope.change, body.operation, body.id, body.revision, body.label)
+        except ScopeError as error:
+            raise HTTPException(409, str(error)) from None
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, '麦麦群设置暂不可用，请刷新后重试') from None
+        return await mai_listing()
 
     @app.post('/api/source')
     async def source(body: SourceRequest, request: Request):

@@ -1,0 +1,194 @@
+"""麦麦网关只在随机回环端口测试，模型端使用 MockTransport 和合成凭据。"""
+import asyncio
+from contextlib import asynccontextmanager, closing
+from datetime import date
+import json
+import sqlite3
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from sothis_bot.qq_official import mai_gateway as mai
+from sothis_bot.qq_official.chat_budget import ChatBudget
+from sothis_bot.qq_official.chat_openai import OpenAIChat
+from sothis_bot.qq_official.mai_scope import MaiScope
+
+
+LOCAL = 'syntheticGateway' * 3
+UPSTREAM = 'synthetic-provider'
+PATH = '/v1/responses'
+ASK = {'model': 'sothis', 'input': [{'role': 'user', 'content': '合成群聊内容'}], 'max_output_tokens': 128}
+SUCCESS = {
+    'status': 'completed',
+    'output': [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': '你好'}]}],
+    'usage': {'input_tokens': 100, 'output_tokens': 40, 'total_tokens': 140,
+              'input_tokens_details': {'cached_tokens': 15}},
+}
+
+
+def calls(budget):
+    with closing(sqlite3.connect(budget.path)) as db:
+        return db.execute('''SELECT model,bucket,reserved,input_tokens,output_tokens,cached_tokens,
+                              standard_nano_usd FROM chat_calls ORDER BY id''').fetchall()
+
+
+@asynccontextmanager
+async def gateway(tmp_path, monkeypatch, *, large=100_000, small=100_000, result=SUCCESS):
+    scope = MaiScope(tmp_path)
+    scope.add(scope.issue('a' * 64))
+    budget = ChatBudget(tmp_path / 'ledger.db', 'proj_synthetic', large_limit=large, small_limit=small)
+    sent = []
+
+    def upstream(request):
+        sent.append(request)
+        if isinstance(result, Exception):
+            raise result
+        return httpx.Response(200, json=result)
+
+    service = SimpleNamespace(
+        budget=budget, valid_until=date.max,
+        client=OpenAIChat(UPSTREAM, budget.project, transport=httpx.MockTransport(upstream)))
+    instance = mai.MaiGateway(LOCAL, service, scope)
+    site = mai.web.TCPSite
+
+    def ephemeral(runner, host, port):
+        assert host == '127.0.0.1' and port == 18812
+        return site(runner, host, 0)
+
+    monkeypatch.setattr(mai.web, 'TCPSite', ephemeral)
+    try:
+        await instance.start()
+        (_, port), = instance._runner.addresses
+        async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{port}', trust_env=False,
+                                     headers={'Authorization': 'Bearer ' + LOCAL}) as local:
+            yield local, instance, sent
+    finally:
+        await instance.close()
+
+
+def test_local_auth_scope_and_validity_all_required_before_reserving(tmp_path, monkeypatch):
+    async def check():
+        async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
+            service = instance.service
+            for authorization in ('', LOCAL, 'Bearer ' + UPSTREAM):
+                response = await local.post(PATH, headers={'Authorization': authorization}, json=ASK)
+                assert response.status_code == 401
+            assert (await local.post('/v1/chat/completions', json=ASK)).status_code == 404
+            assert (await local.post(PATH, content='{}')).status_code == 400
+            assert (await local.post(PATH, json=ASK, headers={'Content-Encoding': 'identity'})).status_code == 400
+            instance.service = None
+            assert (await local.post(PATH, json=ASK)).status_code == 503
+            instance.service = service
+            service.valid_until = date.min
+            assert (await local.post(PATH, json=ASK)).status_code == 503
+            service.valid_until = date.max
+            item, = instance.scope.listing()['groups']
+            instance.scope.change('pause', item['id'], item['revision'])
+            assert (await local.post(PATH, json=ASK)).status_code == 503
+            assert not sent and not service.budget.path.exists()
+    asyncio.run(check())
+
+
+def test_reject_unknown_models_media_oversized_context_and_paid_tools(tmp_path, monkeypatch):
+    async def check():
+        async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
+            for patch in (
+                {'model': 'gpt-6-astra'}, {'stream': True}, {'store': True}, {'max_output_tokens': True},
+                {'max_output_tokens': 15}, {'max_output_tokens': 1201}, {'input': []}, {'input': [None]},
+                {'input': [{'role': 'tool', 'content': 'text'}]},
+                {'input': [{'role': 'user', 'content': [{'type': 'input_image', 'image_url': 'synthetic'}]}]},
+                {'input': [{'role': 'user', 'content': 'x' * 100_000}]},
+                {'input': [{'type': 'function_call', 'name': 'unknown', 'arguments': '{}'}]},
+                {'input': [{'type': 'function_call_output', 'output': []}]},
+                {'tools': [{'type': 'web_search'}]}, {'text': {'format': {'type': 'other'}}},
+            ):
+                response = await local.post(PATH, json=ASK | patch)
+                assert response.status_code == 400
+            assert not sent and not instance.service.budget.path.exists()
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize('alias,large,model,bucket,effort,cost', [
+    ('sothis', 100_000, mai.SOL, 'large', 'low', 571_500),
+    ('sothis', 0, mai.MINI, 'small', 'none', 244_875),
+    ('sothis-mini', 100_000, mai.MINI, 'small', 'none', 244_875),
+])
+def test_text_tools_ledger_and_only_preflight_fallback(tmp_path, monkeypatch, alias, large, model, bucket, effort, cost):
+    async def check():
+        function = {'type': 'function', 'name': 'reply', 'description': '回答', 'parameters': {'type': 'object'}}
+        payload = {
+            **ASK, 'model': alias, 'tools': [function, dict(function, name='unknown')],
+            'service_tier': 'priority', 'background': True, 'previous_response_id': 'synthetic',
+            'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': '合成输入'}]},
+                      {'role': 'assistant', 'content': [{'type': 'output_text', 'text': '合成输出'}]},
+                      {'type': 'function_call', 'name': 'reply', 'call_id': 'c1', 'arguments': '{}'},
+                      {'type': 'function_call_output', 'call_id': 'c1', 'output': 'ok'}],
+        }
+        result = SUCCESS | {'output': [{'type': 'function_call', 'name': 'reply', 'arguments': '{}'}]}
+        async with gateway(tmp_path, monkeypatch, large=large, result=result) as (local, instance, sent):
+            response = await local.post(PATH, json=payload)
+            assert response.status_code == 200 and response.json() == result
+            request, = sent
+            assert request.headers['authorization'] == 'Bearer ' + UPSTREAM
+            assert request.headers['openai-project'] == 'proj_synthetic'
+            assert json.loads(request.content) == {
+                'input': payload['input'], 'model': model, 'reasoning': {'effort': effort}, 'store': False,
+                'service_tier': 'default', 'max_output_tokens': 128, 'background': False, 'stream': False,
+                'tools': [dict(function, strict=False)], 'parallel_tool_calls': False,
+            }
+            _, bound = mai.prepare(payload)
+            assert bound > len(request.content)
+            assert calls(instance.service.budget) == [(model, bucket, bound + 128, 100, 40, 15, cost)]
+    asyncio.run(check())
+
+
+def test_quota_exhaustion_never_calls_the_model(tmp_path, monkeypatch):
+    async def check():
+        async with gateway(tmp_path, monkeypatch, large=10, small=10) as (local, instance, sent):
+            for alias in ('sothis', 'sothis-mini'):
+                assert (await local.post(PATH, json=ASK | {'model': alias})).status_code == 429
+            assert not sent and not calls(instance.service.budget)
+    asyncio.run(check())
+
+
+def test_daily_grant_expires_between_reservation_and_dispatch(tmp_path, monkeypatch):
+    async def check():
+        async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
+            service = instance.service
+            reserve = service.budget.reserve
+
+            def expiring_reservation(*args):
+                ticket = reserve(*args)
+                service.valid_until = date.min
+                return ticket
+
+            monkeypatch.setattr(service.budget, 'reserve', expiring_reservation)
+            assert (await local.post(PATH, json=ASK)).status_code == 503
+            assert not sent
+            record, = calls(service.budget)
+            assert record[3:] == (None,) * 4
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize('result,settled', [
+    (httpx.ReadTimeout('synthetic-provider upstream-error'), False),
+    (SUCCESS | {'usage': {'input_tokens': 100, 'output_tokens': 40, 'total_tokens': 1}}, False),
+    (SUCCESS | {'usage': {'input_tokens': 100, 'output_tokens': 129}}, False),
+    (SUCCESS | {'status': 'incomplete', 'error': {'message': 'upstream-error'}}, True),
+    (SUCCESS | {'output': [{'type': 'function_call', 'name': 'unknown'}]}, True),
+    (SUCCESS | {'output': [{'type': 'web_search_call'}]}, True),
+])
+def test_no_retry_or_sensitive_error_disclosure(tmp_path, monkeypatch, caplog, result, settled):
+    async def check():
+        async with gateway(tmp_path, monkeypatch, result=result) as (local, instance, sent):
+            first = await local.post(PATH, json=ASK)
+            second = await local.post(PATH, json=ASK)
+            assert (first.status_code, second.status_code) == (502, 429)
+            assert len(sent) == 1
+            for secret in ('upstream-error', UPSTREAM, LOCAL, '合成群聊内容'):
+                assert secret not in first.text + second.text + caplog.text
+            record, = calls(instance.service.budget)
+            assert record[:2] == (mai.SOL, 'large') and record[2] > 128
+            assert record[3:] == ((100, 40, 15, 571_500) if settled else (None,) * 4)
+    asyncio.run(check())

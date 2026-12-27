@@ -89,6 +89,37 @@ def test_request_size_and_public_assets(setup):
     assert client.get('/docs').status_code == 404
 
 
+def test_mai_groups_reuse_login_hide_identity_and_reject_stale_changes(setup):
+    from sothis_bot.qq_official.mai_scope import MaiScope
+
+    client, store, _ = setup
+    scope = MaiScope(store.home)
+    group = 'f' * 64
+    code = scope.issue(group)
+    add = dict(operation='add', code=code, label='周末群')
+    assert 'href="#maimai"' in client.get('/').text
+    assert 'innerHTML' not in client.get('/assets/maimai.js').text
+    assert client.get('/api/maimai').status_code == 401
+    assert post(client, 'maimai', add).status_code == 401
+    login(client)
+    assert client.post('/api/maimai', json=add).status_code == 403
+    assert post(client, 'maimai', dict(add, group=group)).status_code == 422
+    assert post(client, 'maimai', dict(operation='add', code='0000')).status_code == 409
+    assert not scope.active()
+    response = post(client, 'maimai', add)
+    assert response.status_code == 200 and response.headers['cache-control'] == 'no-store'
+    assert response.json() == client.get('/api/maimai').json()
+    assert group not in response.text and code not in response.text and scope.active()[group] not in response.text
+    assert post(client, 'maimai', add).status_code == 409
+    first = response.json()['groups'][0]
+    pause = dict(operation='pause', id=first['id'], revision=first['revision'])
+    assert post(client, 'maimai', pause).json()['groups'][0]['status'] == 'paused'
+    assert post(client, 'maimai', dict(pause, operation='remove')).status_code == 409
+    assert not scope.active() and not store.path.exists()
+    post(client, 'logout', {})
+    assert client.get('/api/maimai').status_code == 401
+
+
 def test_draft_publish_rollback_and_stale_tab_are_separate(setup):
     client, store, _ = setup
     login(client)

@@ -20,10 +20,11 @@ from .media import NamedFileBot
 import asyncio
 
 
-def _chat_text(bot, event, request):
+def _chat_text(bot, event, request, *, background=False):
     """只允许群成员直接 @ 机器人的纯文本。回调也会合成群 @ 事件。"""
     from sothis_bot.services.link_targets import URL
-    if (not isinstance(event, GroupAtMessageCreateEvent) or event.author.bot
+    if (not isinstance(event, GroupMessageCreateEvent)
+            or (not background and (not isinstance(event, GroupAtMessageCreateEvent) or event.author.bot))
             or getattr(bot, 'interaction', None) is not None
             or event.message_type not in (None, 0) or event.msg_elements or event.reply
             or getattr(event, 'message_reference', None) or getattr(event, 'ark_data', None)
@@ -46,7 +47,7 @@ def _chat_output(text):
     return str(text).replace('&', '&amp;').replace('<', '<\u200b').replace('@everyone', '@\u200beveryone')
 
 
-def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None):
+def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None, mai=None):
     pager = ReplyPager()
     catalog = None
     if config.catalog_path is not None:
@@ -60,7 +61,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
     history_buttons = HistoryButtons(queries.price_reports, results)
     cards = CardActions(catalog, image_loader=image_loader, price_backend=price_backend, result_delivery=results, price_history=history_buttons)
     gate = EventGate()
-    inflight = set()
+    inflight = {}
 
     def allowed(event: MessageEvent) -> bool:
         if isinstance(event, GroupAtMessageCreateEvent):
@@ -103,11 +104,19 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         if key is None or not pager.capacity(event, key[1], lifetime=3600 if is_download_request(request) else None):
             return
         if isinstance(event, GroupMessageCreateEvent):
-            if getattr(event.author, 'bot', False):
-                return
-            if request.shared_video is None and not isinstance(event, GroupAtMessageCreateEvent) and not is_group_request(
+            robot = getattr(event.author, 'bot', False)
+            if robot or (request.shared_video is None and not isinstance(event, GroupAtMessageCreateEvent) and not is_group_request(
                     request.text, price_active=(price_backend is not None and price_backend.active(key))
-                    or (queries.price_reports is not None and queries.price_reports.active(request.session))):
+                    or (queries.price_reports is not None and queries.price_reports.active(request.session)))):
+                if (mai is not None and not isinstance(event, GroupAtMessageCreateEvent)
+                        and request.actor.opaque_id != str(bot.self_id)
+                        and request.text.strip() not in {'群码', '麦麦状态', '聊天额度', '清空对话'}
+                        and not request.text.lstrip().startswith(('/', '／', '!', '#', 'sothis-qq:', '配对聊天'))
+                        and _chat_text(bot, event, request, background=True)):
+                    try:
+                        await mai.observe(request, robot=robot)
+                    except Exception as exc:
+                        report('mai_observe_failed', exc)
                 return
         if not gate.claim(request):
             return
@@ -116,7 +125,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 from .media import send_formatted
                 await send_formatted(bot, event, present('paging.plugin_e278b7fd', {}), pager)
             return
-        inflight.add(request.session)
+        inflight[request.session] = request
         try:
             if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
                 return
@@ -124,11 +133,22 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         except Exception as exc:
             report('request_dispatch_failed', exc)
         finally:
-            inflight.discard(request.session)
+            if inflight.get(request.session) is request:
+                inflight.pop(request.session)
 
     async def dispatch(bot, event, request):
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
+        if mai is not None and text.strip() in {'群码', '麦麦状态'} and _chat_text(bot, event, request):
+            if text.strip() == '群码':
+                response = await mai.issue(request)
+            elif epoch := await mai.epoch(request):
+                response = await mai.answer(request, epoch)
+            else:
+                response = '本群未启用麦麦。'
+            if response:
+                await pager.send(bot, event, response)
+            return
         if chat is not None and command == '配对聊天':
             if _chat_text(bot, event, request):
                 response = await chat.pair(request)
@@ -155,7 +175,9 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             # 帮助优先于卡价/候选选择，英文 menu 不能被当作罕贵度。
             pager.pending.pop(context(bot, event), None)
             from .help import send_help
-            if chat is not None and chat.accepts(request):
+            if mai is not None and await mai.epoch(request):
+                await send_help(bot, event, chat='maimai')
+            elif chat is not None and chat.accepts(request):
                 await send_help(bot, event, chat=True)
             else:
                 await send_help(bot, event)
@@ -221,14 +243,20 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         if response is None and not continuing:
             from .availability import unavailable_reply
             response = unavailable_reply(command, text)
-        if (chat is not None and response is None and not continuing
+        if ((chat is not None or mai is not None) and response is None and not continuing
                 and _chat_text(bot, event, request)
                 and not text.lstrip().startswith(('/', '／', 'sothis-qq:', '配对聊天'))
                 and command not in {'撤销别名', '取消', '退出', 'cancel'}
-                and not is_group_request(text)
-                and chat.accepts(request)):
+                and not is_group_request(text)):
             try:
-                answer = await chat.handle(request)
+                if mai is not None and (epoch := await mai.epoch(request)):
+                    # 只让麦麦自己限制并发。等模型回答时仍能用查卡等原有功能。
+                    inflight.pop(request.session, None)
+                    answer = await mai.answer(request, epoch)
+                elif chat is not None and chat.accepts(request):
+                    answer = await chat.handle(request)
+                else:
+                    return
                 response = _chat_output(answer) if answer else None
             except Exception as exc:
                 report('chat_reply_failed', exc)

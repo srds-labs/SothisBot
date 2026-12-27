@@ -53,8 +53,9 @@ class GroupChat:
         self.pair_digest = pair_digest
         self.pair_expires = pair_expires
         self.generation = _digest(app, pair_digest, pair_expires)
+        self.maimai = pair_digest == '0' * 64 and pair_expires == 0
         self.group = None
-        if self.path.exists():
+        if not self.maimai and self.path.exists():
             record = json.loads(self.path.read_text(encoding='utf-8'))
             if isinstance(record, dict) and record.get('generation') == self.generation:
                 self.group = record['group']

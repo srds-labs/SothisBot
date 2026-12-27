@@ -10,7 +10,18 @@ async function api(path, body) {
   if (!response.ok) { if (response.status === 401 && path !== 'login') showLogin(); throw new Error(typeof result.detail === 'string' ? result.detail : '请求内容无效'); }
   return result;
 }
-function showLogin() { $('login').hidden = false; $('workspace').hidden = true; $('logout').hidden = true; }
+const maiPanel = createMaiPanel($, el, api);
+function maiPage() { return location.hash === '#maimai'; }
+function heading() {
+  const mai = maiPage();
+  document.title = mai ? 'Sothis Bot · 麦麦测试群' : 'Sothis Bot · 功能与文案';
+  $('mai-link').hidden = mai;
+  $('editor-link').hidden = !mai;
+  $('login-title').textContent = mai ? '麦麦测试群' : '把每一句话，改成你的表达。';
+  $('login-note').textContent = mai ? '登录后用群码添加群，分别管理每个群的聊天开关。' : '按功能查看迁移进度，编辑机器人在不同场景下的回复。';
+  $('login-submit').textContent = mai ? '登录管理后台' : '登录文案后台';
+}
+function showLogin() { maiPanel.hide(); $('login').hidden = false; $('workspace').hidden = true; $('logout').hidden = true; }
 function canLeave() { return window.sourceEditor.canLeave() && (!dirty || window.confirm('这条文案还没有保存，放弃本地修改？')); }
 function statusTag(info) { return el('span', info.status || '已接入', 'tag ' + (info.status === '暂缓' || info.status === '已停用' ? 'deferred' : info.status === '部分接入' || info.status === '待接入' ? 'pending' : '')); }
 function matchingStates(id) { const term = $('search').value.trim().toLowerCase(); const f = data.features[id]; const whole = !term || [f.label, ...(f.commands || [])].join(' ').toLowerCase().includes(term); return Object.entries(data.states).filter(([k,s]) => s.feature === id && (whole || (k + s.label + s.draft.template).toLowerCase().includes(term))); }
@@ -88,7 +99,29 @@ function inline(parent, text) {
 }
 function renderPreview(text, mode, id='preview') { const root=$(id); root.replaceChildren(); if(mode!=='markdown'){root.textContent=text;return;} for(const line of text.split('\n')) {const head=line.match(/^(#{1,3})\s+(.*)$/);const quote=line.startsWith('> ');const node=el(head?'h'+head[1].length:quote?'blockquote':'p'); inline(node,head?head[2]:quote?line.slice(2):line||'\u00a0');root.append(node);} }
 function queuePreview() { const seq=++previewSeq; clearTimeout(previewTimer); previewTimer=setTimeout(async()=>{try{ const result=await api('preview',{key,spec:copy(readSpec()),example:exampleId});if(seq===previewSeq){renderPreview(result.context,result.context_mode);$('context-title').textContent='整条回复预览 · '+result.root_label;$('part-preview-box').hidden=result.root_key===key;renderPreview(result.text,result.mode,'part-preview');$('example').value=result.example;$('preview-note').textContent=(result.unrepresented?'当前例子不会触发这一段，下方单独显示本段。':'示例数据为虚构；预览包含本功能已保存的其他草稿。')+' '+result.media_note;renderVariables(result.values);renderParts(result.values);}}catch(error){if(seq===previewSeq)$('preview').textContent=error.message;}},250); }
-async function load() { const next=await api('templates');data=next;$('login').hidden=true;$('workspace').hidden=false;$('logout').hidden=false; selectFeature(data.features[feature]?feature:Object.keys(data.features)[0],key); }
+async function load() {
+  if (maiPage()) {
+    $('workspace').hidden = true;
+    $('login').hidden = true;
+    $('logout').hidden = false;
+    return maiPanel.show();
+  }
+  const next = await api('templates');
+  if (maiPage()) return;
+  data=next;$('login').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;
+  selectFeature(data.features[feature]?feature:Object.keys(data.features)[0],key);
+}
+heading();
+window.addEventListener('hashchange', async () => {
+  heading();
+  if ($('logout').hidden) return;
+  if (!maiPage()) {
+    maiPanel.hide();
+    // 来回切换管理页时保留尚未保存的源码和文案。
+    if (data) { $('workspace').hidden = false; return; }
+  }
+  try { await load(); } catch (error) { showLogin(); notice(error.message, true); }
+});
 async function mutate(operation) {
   if(operation!=='save' && !canLeave()) return;
   const selectedFeature=feature, selectedKey=key;

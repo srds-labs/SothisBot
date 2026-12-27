@@ -98,7 +98,19 @@ def main():
         catalog = CardCatalog(config.catalog_path) if config.catalog_path else None
         services = build_services(Path.home(), Path(directory), catalog)
         from sothis_bot.qq_official.chat import load_chat
-        services['chat'] = load_chat(Path.home(), Path(directory), config.app_id)
+        account = load_chat(Path.home(), Path(directory), config.app_id)
+        for_mai = account is not None and account.maimai
+        services['chat'] = None if for_mai else account
+        if (Path.home() / 'sothis-mai/instance/gateway.json').is_file():
+            try:
+                from sothis_bot.qq_official.mai_chat import load_mai
+                mai = load_mai(Path.home(), config.app_id, account if for_mai else None)
+                if mai:
+                    services['mai'] = mai
+                    driver.on_startup(mai.start)
+                    driver.on_shutdown(mai.close)
+            except Exception:
+                print('sothis-qq: maimai unavailable', flush=True)
         services['queries'] = build_migration_queries(Path.home(), catalog, price_backend=services.get('price_backend'),
                                                        config=config, credential_directory=Path(directory))
         register(config, **services)

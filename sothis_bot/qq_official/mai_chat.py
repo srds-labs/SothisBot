@@ -1,0 +1,151 @@
+"""麦麦接入只服务于管理后台逐个指定的官方 QQ 群。"""
+import asyncio
+import json
+import os
+import time
+from pathlib import Path
+
+from .chat import _digest, _verified
+from .events import EventGate
+from .mai_gateway import MaiGateway
+from .mai_scope import MaiScope
+from .mai_transport import MaiTransport
+from .preview import report
+
+
+class MaiChat:
+    def __init__(self, home: Path, app, service, connection):
+        self.scope = MaiScope(home)
+        self.app = app
+        self.service = service
+        self.transport = MaiTransport(connection['bot_id'], connection['token'])
+        self.gateway = MaiGateway(connection['model_token'], service, self.scope)
+        self._heartbeat = None
+        self._listening = False
+        self._gate = EventGate()
+        self._pending = set()
+
+    def _status(self):
+        if not self.transport.connected:
+            return 'offline'
+        if self.service is None:
+            return 'unconfigured'
+        if not _verified(self.service.valid_until):
+            return 'expired'
+        if not self._listening or self.gateway.backoff > time.monotonic():
+            return 'unavailable'
+        return 'ready'
+
+    def _pulse(self, status):
+        path = self.scope.path.with_name('maimai-ready.json')
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temp = path.with_suffix(f'.{os.getpid()}.tmp')
+        with temp.open('w', encoding='utf-8') as f:
+            json.dump(dict(time=time.time(), status=status), f)
+        temp.replace(path)
+
+    async def _monitor(self):
+        while True:
+            try:
+                await asyncio.to_thread(self._pulse, self._status())
+            except OSError as exc:
+                report('mai_health_failed', exc)
+            await asyncio.sleep(10)
+
+    async def start(self):
+        # 麦麦离线、端口占用都不能阻止官方 QQ 登录。
+        self._heartbeat = asyncio.create_task(self._monitor())
+        try:
+            await self.transport.start()
+            await self.gateway.start()
+            self._listening = True
+        except Exception as exc:
+            report('mai_start_failed', exc)
+
+    async def close(self):
+        self._listening = False
+        if self._heartbeat:
+            self._heartbeat.cancel()
+            await asyncio.gather(self._heartbeat, return_exceptions=True)
+        await asyncio.gather(self.transport.close(), self.gateway.close(), return_exceptions=True)
+
+    def _group(self, request):
+        actor, room = request.actor, request.conversation
+        if (room.kind == 'group' and actor.kind == 'member' and actor.scope == room.opaque_id
+                and room.platform == actor.platform == 'qq_official' and room.app == actor.app == self.app):
+            return _digest('maimai', room.key)
+        return None
+
+    async def epoch(self, request):
+        group = self._group(request)
+        if group is not None:
+            try:
+                return (await asyncio.to_thread(self.scope.active)).get(group)
+            except Exception as exc:
+                report('mai_scope_failed', exc)
+        return None
+
+    async def issue(self, request):
+        group = self._group(request)
+        if group is None:
+            return None
+        try:
+            code = await asyncio.to_thread(self.scope.issue, group)
+            return f'麦麦群码 {code}，10 分钟内有效。' if code else '刚发过群码，请稍后再试。'
+        except Exception as exc:
+            report('mai_issue_failed', exc)
+            return '暂时无法获取群码。'
+
+    async def _send(self, request, *, mention, robot=False):
+        group = self._group(request)
+        user = _digest('bot' if robot else 'member', request.actor.key)
+        event = _digest(group, user, request.event_id)
+        text = request.text.strip()
+        if robot:
+            text = '【其他机器人发言，仅作背景】' + text
+        return await self.transport.submit(group, user, event, text, mention=mention)
+
+    async def observe(self, request, *, robot=False):
+        if (self._status() != 'ready' or not 0 < len(request.text.strip()) <= 1970
+                or not await self.epoch(request) or not self._gate.claim(request)):
+            return
+        await self._send(request, mention=False, robot=robot)
+
+    async def answer(self, request, epoch):
+        if not epoch or await self.epoch(request) != epoch:
+            return None
+        text = request.text.strip()
+        status = self._status()
+        if status != 'ready':
+            return {'unconfigured': '本群已添加，麦麦还没有接通模型。',
+                    'expired': '聊天额度待确认，已暂停。'}.get(status, '麦麦暂时离线，其他功能可正常使用。')
+        if text == '麦麦状态':
+            return '本群已接入麦麦。'
+        if text == '聊天额度':
+            return await asyncio.to_thread(self.service.budget.summary)
+        if text == '清空对话':
+            return '麦麦的群聊记忆由管理员管理，未清除任何记录。'
+        if len(text) > 2000:
+            return '这条消息太长了，请控制在 2000 字以内。'
+        group = self._group(request)
+        if group in self._pending or len(self._pending) >= 3:
+            return '麦麦正在回复，请稍后再试。'
+        self._pending.add(group)
+        try:
+            result = await self._send(request, mention=True)
+        finally:
+            self._pending.discard(group)
+        if await self.epoch(request) != epoch:
+            return None
+        return result or '麦麦暂时没有回答，请稍后再试。'
+
+
+def load_mai(home, app, service):
+    path = home / 'sothis-mai/instance/gateway.json'
+    try:
+        if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
+            return None
+        return MaiChat(home, app, service, json.loads(path.read_bytes()))
+    except Exception as exc:
+        report('mai_disabled', exc)
+        return None

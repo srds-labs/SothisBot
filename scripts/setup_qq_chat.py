@@ -38,7 +38,7 @@ def _check(data):
         raise ValueError
 
 
-def _prompt(renew=False):
+def _prompt(renew=False, *, maimai=False):
     if not renew:
         project = input('OpenAI 项目 ID（proj_ 开头）> ').strip()
     print('请确认该项目已启用输入输出共享，组织余额为正，每日赠额无其他占用，且不会产生额外费用。')
@@ -52,6 +52,11 @@ def _prompt(renew=False):
         # 非交互终端不能隐藏输入时直接停止。
         warnings.simplefilter('error', getpass.GetPassWarning)
         key = getpass.getpass('项目 API Key（隐藏输入）> ')
+        if maimai:
+            # 麦麦授权单独交给管理后台。不给原有直连通道留下可猜的配对入口。
+            data = dict(project=project, valid_until=until, key=key, pair_digest='0' * 64)
+            _check(data)
+            return data
         phrase = getpass.getpass('自选一次性配对短语（8–32 位英文字母或数字，隐藏输入）> ')
     if not re.fullmatch(r'[a-zA-Z0-9]{8,32}', phrase):
         raise ValueError
@@ -104,7 +109,7 @@ def _apply(config, drop, data):
     else:
         _check(data)
         profile = {k: data[k] for k in ('project', 'valid_until', 'pair_digest')}
-        profile['pair_expires'] = time.time() + 600
+        profile['pair_expires'] = 0 if data['pair_digest'] == '0' * 64 else time.time() + 600
         changes = {config / 'chat.key': data['key'].encode('ascii'),
                    config / 'chat.json': json.dumps(profile).encode('ascii'), drop: _DROP_IN}
     _systemctl('is-active', '--quiet', _UNIT)
@@ -150,13 +155,14 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--disable', action='store_true', help='撤下聊天凭据并重启官方 QQ 服务')
     mode.add_argument('--renew', action='store_true', help='更新额度有效期，保持原密钥和群配对')
+    mode.add_argument('--maimai', action='store_true', help='只接通麦麦模型，群列表由管理后台指定')
     mode.add_argument('--install', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         if args.install:
             _install(Path.home(), json.load(sys.stdin))
             return 0
-        data = {'disable': True} if args.disable else _prompt(args.renew)
+        data = {'disable': True} if args.disable else _prompt(args.renew, maimai=args.maimai)
         subprocess.run(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', 'server', _REMOTE],
                        input=json.dumps(data).encode('ascii'), check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -170,6 +176,8 @@ def main(argv=None):
         print('已关闭官方 QQ 聊天。')
     elif args.renew:
         print('已更新额度有效期，原群配对保持不变。')
+    elif args.maimai:
+        print('模型接线完成，请在 https://bot.xyk.one/#maimai 管理测试群。')
     else:
         print('服务已重启，请在十分钟内到目标群发送「@Sothis 配对聊天 你的短语」。')
     return 0

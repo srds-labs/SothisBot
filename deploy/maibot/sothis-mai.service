@@ -1,0 +1,39 @@
+[Unit]
+Description=Sothis Bot - MaiBot group chat
+After=network.target
+StartLimitIntervalSec=180
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=xyk
+WorkingDirectory=/home/xyk/sothis-mai/instance
+ExecStart=/home/xyk/sothis-mai/.venv/bin/maibot run -d /home/xyk/sothis-mai/instance
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+Environment=TMPDIR=/home/xyk/sothis-mai/instance/temp
+UnsetEnvironment=HTTP_HOST WEBUI_HOST HTTP_PROXY HTTPS_PROXY ALL_PROXY
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=35
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/xyk/sothis-mai/.venv
+BindPaths=/home/xyk/sothis-mai/instance
+ProtectSystem=strict
+ReadWritePaths=/home/xyk/sothis-mai/instance /tmp/maibot-1000
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=1500M
+CPUQuota=120%
+TasksMax=160
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target
