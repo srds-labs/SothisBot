@@ -14,6 +14,10 @@
       "tests/test_qq_card_actions.py",
       "tests/test_qq_card_aliases.py",
       "tests/test_qq_card_command_prefix.py",
+      "tests/test_qq_chat.py",
+      "tests/test_qq_chat_budget.py",
+      "tests/test_qq_chat_openai.py",
+      "tests/test_qq_chat_routing.py",
       "tests/test_qq_custom_menu.py",
       "tests/test_qq_daily_markdown.py",
       "tests/test_qq_forward_receipt.py",
@@ -24,6 +28,7 @@
       "tests/test_qq_pair_lifecycle.py",
       "tests/test_qq_preview.py",
       "tests/test_quiet_feedback.py",
+      "tests/test_setup_qq_chat.py",
       "tests/test_shared_binding.py",
       "tests/test_shared_card_buttons.py",
       "tests/test_usage_stats.py"

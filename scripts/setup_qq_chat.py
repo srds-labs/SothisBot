@@ -1,0 +1,179 @@
+"""为官方 QQ 测试群配置聊天，或用 --disable 关闭。只重启官方 QQ 服务。"""
+import argparse
+from datetime import date, datetime, timedelta, timezone
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import warnings
+
+
+_UNIT = 'sothis-qq.service'
+_DROP_IN = b'[Service]\nLoadCredential=sothis-qq-openai:%h/.config/sothis-qq/chat.key\n'
+_REMOTE = 'python3 -I ~/sothis-qq/current/scripts/setup_qq_chat.py --install'
+
+
+def _validate_until(valid_until):
+    today = datetime.now(timezone.utc).date()
+    end = date.fromisoformat(valid_until)
+    if end.isoformat() != valid_until or not today <= end <= today + timedelta(days=30):
+        raise ValueError
+
+
+def _check(data):
+    if set(data) != {'project', 'valid_until', 'key', 'pair_digest'}:
+        raise ValueError
+    _validate_until(data['valid_until'])
+    if not re.fullmatch(r'proj_[A-Za-z0-9_-]{1,128}', data['project']):
+        raise ValueError
+    if not re.fullmatch(r'sk-[A-Za-z0-9_-]{16,512}', data['key']):
+        raise ValueError
+    if not re.fullmatch(r'[0-9a-f]{64}', data['pair_digest']):
+        raise ValueError
+
+
+def _prompt(renew=False):
+    if not renew:
+        project = input('OpenAI 项目 ID（proj_ 开头）> ').strip()
+    print('请确认该项目已启用输入输出共享，组织余额为正，每日赠额无其他占用，且不会产生额外费用。')
+    until = input('如已核实，请填额度有效期 UTC YYYY-MM-DD（今天起最多 30 天）> ').strip()
+    _validate_until(until)
+    if renew:
+        return {'renew_until': until}
+    if not re.fullmatch(r'proj_[A-Za-z0-9_-]{1,128}', project):
+        raise ValueError
+    with warnings.catch_warnings():
+        # 非交互终端不能隐藏输入时直接停止。
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        key = getpass.getpass('项目 API Key（隐藏输入）> ')
+        phrase = getpass.getpass('自选一次性配对短语（8–32 位英文字母或数字，隐藏输入）> ')
+    if not re.fullmatch(r'[a-zA-Z0-9]{8,32}', phrase):
+        raise ValueError
+    data = dict(project=project, valid_until=until, key=key,
+                pair_digest=hashlib.sha256(phrase.encode('ascii')).hexdigest())
+    _check(data)
+    return data
+
+
+def _write(path, content):
+    if content is None:
+        path.unlink(missing_ok=True)
+        return
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as out:
+            out.write(content)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _systemctl(*args):
+    subprocess.run(['systemctl', '--user', *args], check=True, timeout=30,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _restart():
+    _systemctl('daemon-reload')
+    _systemctl('restart', _UNIT)
+    time.sleep(2)
+    _systemctl('is-active', '--quiet', _UNIT)
+
+
+def _apply(config, drop, data):
+    if drop.is_symlink() or (drop.exists() and drop.read_bytes() != _DROP_IN):
+        raise ValueError
+    if data == {'disable': True}:
+        if not drop.exists():
+            return
+        changes = {drop: None}
+    elif set(data) == {'renew_until'}:
+        _validate_until(data['renew_until'])
+        path = config / 'chat.json'
+        if not drop.is_file() or path.is_symlink():
+            raise ValueError
+        profile = json.loads(path.read_bytes())
+        profile['valid_until'] = data['renew_until']
+        changes = {path: json.dumps(profile).encode('ascii')}
+    else:
+        _check(data)
+        profile = {k: data[k] for k in ('project', 'valid_until', 'pair_digest')}
+        profile['pair_expires'] = time.time() + 600
+        changes = {config / 'chat.key': data['key'].encode('ascii'),
+                   config / 'chat.json': json.dumps(profile).encode('ascii'), drop: _DROP_IN}
+    _systemctl('is-active', '--quiet', _UNIT)
+    previous = {}
+    for path in changes:
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError
+        previous[path] = path.read_bytes() if path.exists() else None
+    for path, old in previous.items():
+        if old is not None:
+            _write(path.with_name(path.name + '.previous'), old)
+    try:
+        for path, content in changes.items():
+            _write(path, content)
+        _restart()
+    except BaseException:
+        for path, old in previous.items():
+            _write(path, old)
+        _restart()
+        raise
+
+
+def _install(home, data):
+    import fcntl
+
+    config = home / '.config/sothis-qq'
+    drop_dir = home / '.config/systemd/user/sothis-qq.service.d'
+    for path in (config, drop_dir):
+        if path.resolve() != path:
+            raise ValueError
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # 串行配置，避免两次重启交错或把另一份密钥装进当前项目。
+    fd = os.open(config, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _apply(config, drop_dir / '60-chat.conf', data)
+    finally:
+        os.close(fd)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--disable', action='store_true', help='撤下聊天凭据并重启官方 QQ 服务')
+    mode.add_argument('--renew', action='store_true', help='更新额度有效期，保持原密钥和群配对')
+    mode.add_argument('--install', action='store_true', help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        if args.install:
+            _install(Path.home(), json.load(sys.stdin))
+            return 0
+        data = {'disable': True} if args.disable else _prompt(args.renew)
+        subprocess.run(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', 'server', _REMOTE],
+                       input=json.dumps(data).encode('ascii'), check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (KeyboardInterrupt, EOFError, ValueError, getpass.GetPassWarning):
+        print('已取消或输入无效，请检查项目 ID、日期、密钥和短语格式。', file=sys.stderr)
+        return 1
+    except Exception:
+        print('配置失败，请检查 SSH、服务状态及原配置。', file=sys.stderr)
+        return 1
+    if args.disable:
+        print('已关闭官方 QQ 聊天。')
+    elif args.renew:
+        print('已更新额度有效期，原群配对保持不变。')
+    else:
+        print('服务已重启，请在十分钟内到目标群发送「@Sothis 配对聊天 你的短语」。')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

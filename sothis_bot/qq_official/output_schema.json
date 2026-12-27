@@ -2976,8 +2976,8 @@
     },
     "ai.management_88f6db5b": {
       "feature": "ai",
-      "label": "聊天功能暂未启用。",
-      "template": "聊天功能暂未启用。",
+      "label": "旧版聊天权限开关",
+      "template": "本地模型未启用。这个命令不影响测试群聊天。",
       "fields": {},
       "samples": {},
       "mode": "text",
@@ -2986,6 +2986,7 @@
       "note": "命中此场景时返回的回复。",
       "category": "error",
       "previous_default_templates": [
+        "聊天功能暂未启用。",
         "原本地模型聊天模块当前未启用。尚未迁移官方群身份授权，未改变原权限开关。"
       ]
     },

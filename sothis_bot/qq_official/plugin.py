@@ -20,7 +20,33 @@ from .media import NamedFileBot
 import asyncio
 
 
-def register(config, *, image_loader=None, price_backend=None, queries=None):
+def _chat_text(bot, event, request):
+    """只允许群成员直接 @ 机器人的纯文本。回调也会合成群 @ 事件。"""
+    from sothis_bot.services.link_targets import URL
+    if (not isinstance(event, GroupAtMessageCreateEvent) or event.author.bot
+            or getattr(bot, 'interaction', None) is not None
+            or event.message_type not in (None, 0) or event.msg_elements or event.reply
+            or getattr(event, 'message_reference', None) or getattr(event, 'ark_data', None)
+            or request.attachments or request.shared_video is not None
+            or request.mentions_everyone or request.mentioned_members
+            or any(marker in (event.content or '') for marker in ('@everyone', '<qqbot-at-everyone', '<emoji:', '<faceType='))
+            or not request.text.strip() or URL.search(request.text)):
+        return False
+    # 适配器可能补入当前机器人的 mention。其他机器人也可能被提及。
+    if any(m.scope != 'single' or not m.is_you for m in event.mentions or ()):
+        return False
+    return all(part.type == 'text' or (
+        part.type == 'mention_user'
+        and (part.data.get('is_bot') or part.data['user_id'] == str(bot.self_id))
+    ) for part in event.get_message())
+
+
+def _chat_output(text):
+    # SDK 会把字符串里的 <@all> 等标记重新解析为 QQ 消息段。
+    return str(text).replace('&', '&amp;').replace('<', '<\u200b').replace('@everyone', '@\u200beveryone')
+
+
+def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None):
     pager = ReplyPager()
     catalog = None
     if config.catalog_path is not None:
@@ -103,6 +129,12 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
     async def dispatch(bot, event, request):
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
+        if chat is not None and command == '配对聊天':
+            if _chat_text(bot, event, request):
+                response = await chat.pair(request)
+                if response:
+                    await pager.send(bot, event, _chat_output(response))
+            return
         if is_download_request(request):
             try:
                 from sothis_bot.services.voice_audio import AUDIO_TIMEOUT
@@ -123,7 +155,10 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
             # 帮助优先于卡价/候选选择，英文 menu 不能被当作罕贵度。
             pager.pending.pop(context(bot, event), None)
             from .help import send_help
-            await send_help(bot, event)
+            if chat is not None and chat.accepts(request):
+                await send_help(bot, event, chat=True)
+            else:
+                await send_help(bot, event)
             return
         async def query_failure(exc, *, selection=False):
             report('selection_query_failed' if selection else 'business_query_failed', exc)
@@ -186,6 +221,18 @@ def register(config, *, image_loader=None, price_backend=None, queries=None):
         if response is None and not continuing:
             from .availability import unavailable_reply
             response = unavailable_reply(command, text)
+        if (chat is not None and response is None and not continuing
+                and _chat_text(bot, event, request)
+                and not text.lstrip().startswith(('/', '／', 'sothis-qq:', '配对聊天'))
+                and command not in {'撤销别名', '取消', '退出', 'cancel'}
+                and not is_group_request(text)
+                and chat.accepts(request)):
+            try:
+                answer = await chat.handle(request)
+                response = _chat_output(answer) if answer else None
+            except Exception as exc:
+                report('chat_reply_failed', exc)
+                response = '聊天暂时不可用，请稍后再试。'
         if continuing or response is not None:
             # SDK binds the response to event.id and increments its reply sequence.
             # Do not fall back to unsolicited delivery if a reply is rejected.

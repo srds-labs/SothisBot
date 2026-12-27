@@ -65,7 +65,10 @@ def main():
     from sothis_bot.qq_official.card_actions import existing_art_loader
     catalog = CardCatalog(config.catalog_path) if config.catalog_path else None
     queries = build_migration_queries(Path.home(), catalog, config=config)
-    register(config, queries=queries, image_loader=existing_art_loader if catalog else None)
+    from sothis_bot.qq_official.chat import load_chat
+    directory = os.environ.get("CREDENTIALS_DIRECTORY")
+    chat = load_chat(Path.home(), Path(directory), config.app_id) if directory and Path(directory).is_absolute() else None
+    register(config, queries=queries, image_loader=existing_art_loader if catalog else None, chat=chat)
     nonebot.run()
 
 

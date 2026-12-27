@@ -1,5 +1,25 @@
 # QQ 官方入口迁移清单
 
+## 官方 QQ 测试群聊天
+
+仅接入官方 QQ 的一个指定测试群。群内真人直接 @Sothis 发纯文字，不需要逐人登记。配对以后的新群成员也有同样的权限。请在邀请前确认参与者已了解并同意消息及模型回复的共享用途。群内聊天与旧 OneBot 本地模型权限开关互不影响。
+
+### 第一次接线
+
+1. 先核对 [QQ 运营规范](https://bot.q.qq.com/wiki/business/)、[OpenAI 可用地区](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)及[共享资格和用途](https://help.openai.com/en/articles/10306912-sharing-feedback-evaluation-and-fine-tuning-data-and-api-inputs-and-outputs-with-openai)。仅在满足数据使用条件后启用。共享项目会把模型输入和输出提供给 OpenAI 用于模型改进。不要发送机密、隐私或没有授权的内容。
+2. 在 [OpenAI 项目设置](https://platform.openai.com/settings/) 建专用项目。确认 [数据控制 → 共享](https://platform.openai.com/settings/organization/data-controls/sharing) 中第三项「与 OpenAI 共享输入和输出」仅包含预期项目，且已保存、已注册每日免费 Token。前两项无需启用。只使用 `gpt-6.1-sol`、`gpt-6-astra`、`gpt-5.4-mini-2026-03-17`。创建项目专用的服务账户，在 API Keys 限制为创建 Responses 需要的权限，不用管理员密钥。
+3. 确认 [Billing](https://platform.openai.com/settings/organization/billing) 余额为正、[Usage](https://platform.openai.com/settings/organization/usage) 当天没有本机账本之外的额度占用，组织的共享额度仅由这个服务使用。检查项目 [Limits → Spend](https://developers.openai.com/api/docs/guides/spend-limits) 的硬限额。硬限额有延迟，不能保证只用免费额度。若无法确认不会产生额外费用，暂不执行接线。
+4. 在可信本机的仓库根目录运行 `python scripts/setup_qq_chat.py`。按提示输入项目 ID、已核实的额度有效截止日（UTC，至多向后 30 日）、专用 Key 和一次性短语。后两项隐藏输入。短语请用 8–32 位随机英文字母与数字，不要复用真实密码。只在目标群内、10 分钟内发一次 `@Sothis 配对聊天 你刚才设的短语`。命中后这条短语立即失效，配对不调用模型。群友无需配对。
+5. 在群内用无敏感内容的简短问题验证一次。核对 Usage 中 Service tier 分组的 data sharing incentive tier 输入输出量和 Costs。若未按预期计入赠额，先运行 `python scripts/setup_qq_chat.py --disable`。不因超时、额度问题或异常自动重试。
+
+### 运行、停用和回退
+
+- `@Sothis 消息` 默认使用 Sol。Sol 组余量不足时，只在调用前改用 mini。`深度分析 问题` 指定 Astra，`轻聊 消息` 指定 mini。指定模型不会自动切换。`聊天额度` 查看本地估算，`清空对话` 清空发言人的本群记忆。命令、回调及链接解析保持原优先级，不处理私聊、机器人消息、附件或引用。
+- 仅传递角色说明、当前提问和本人近期上下文。每人最多记住最近 6 轮，按输入大小进一步裁剪。闲置 30 分钟或进程重启后清空，最多保留 128 个活跃会话。使用 Responses API 的 `store=false`，不会取消项目的共享设置。
+- `~/.local/share/sothis-qq/chat-pair.json` 只存绑定摘要。`chat-usage.sqlite3` 记录调用、模型、项目、预留量、实际 Token 和标准价估算（十亿分之一美元），不存对话或成员身份。按 UTC 00:00 重置用量窗口。两组分别预留 10% 安全余量，本机每日上限为 22.5 万与 225 万 Token。未收到可靠用量时按预留上限计算。跨零点按两日保守计入。平台不提供本地账本之外的实时余额保证，项目共享或资格变化须及时停用。
+- 服务器通过 SSH 标准输入接收设置，写入 `~/.config/sothis-qq/chat.json` 和权限 0600 的 `chat.key`。官方 QQ 服务使用独立的 `60-chat.conf` 通过 systemd LoadCredential 注入密钥。脚本重启官方 QQ 并核对 active，失败恢复旧文件。缺少配置或凭据时聊天关闭，既有业务照常工作。
+- 确认有效期后用 `python scripts/setup_qq_chat.py --renew` 更新日期，保留密钥和群配对。换群或密钥请重新执行完整接线并配对。用 `--disable` 撤下聊天凭据注入并重启官方 QQ，磁盘配置与备份保留。若要彻底撤销密钥，在 OpenAI 项目中撤销对应的 Key。脚本不会修改原 QQ 登录凭据、其他服务或 OpenAI 组织设置。
+
 ## 2026-12-11：官方 QQ 音视频下载的当前规则
 
 以下规则取代本文较早记录中的作者检索、候选按钮、封面、文字报错及多媒体续发；旧 OneBot 入口不变。

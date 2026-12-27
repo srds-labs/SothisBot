@@ -8,6 +8,8 @@
 
 `tests/suites.json` 明确分组和排除原因。`production` 是所有生产组的并集，不是扫描整个仓库运行所有测试。当前不安排 `test_local_llm.py`：README 明确聊天模块未启用。比赛功能尚未迁入官方 QQ，不为它新增或安排迁移验证。保留生产后台现有测试以及删除功能、数据兼容、权限隔离的保护性契约，不能把“名称含 legacy”当作未投产依据。功能投产或退役时同步核对清单；新增测试未分类会报错，避免静默漏测。
 
+官方 QQ 测试群聊天使用独立的 Responses 客户端，与未启用的 OneBot 本地模型分开。`qq` 组含 `test_qq_chat*.py` 和 `test_setup_qq_chat.py`，使用模拟 HTTP、临时用量库、合成 QQ 事件与模拟服务管理。真实接线脚本不作为测试命令执行。
+
 ## 运行入口
 
 以下 `uv run` 前缀同时提供锁定的后台依赖及官方 QQ adapter；Windows 若只有 Python 模块入口，可将 `uv` 写成 `python -m uv`。

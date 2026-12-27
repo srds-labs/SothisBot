@@ -80,14 +80,15 @@ def help_text() -> str:
     return "\n\n".join(blocks) + "\n\n" + "\n".join(notes())
 
 
-@lru_cache(maxsize=1)
-def render_help_image() -> bytes:
-    """使用仓库内字体和现有 Pillow；缓存一张图片。"""
+@lru_cache(maxsize=2)
+def render_help_image(*, chat=False) -> bytes:
+    """仅在已配对的聊天群展示聊天命令，两个版本分别缓存。"""
     from PIL import Image, ImageDraw, ImageFont
 
     font_path = Path(__file__).resolve().parents[1] / "resources/NotoSansCJKsc-Medium.ttf"
     fonts = {size: ImageFont.truetype(str(font_path), size) for size in (20, 23, 24, 30, 32, 56)}
-    canvas = Image.new("RGB", (1200, 1282), "#edf2f7")
+    extra = 156 if chat else 0
+    canvas = Image.new("RGB", (1200, 1282 + extra), "#edf2f7")
     draw = ImageDraw.Draw(canvas)
     draw.rounded_rectangle((24, 24, 1176, 230), radius=30, fill="#15263e")
     draw.text((60, 48), "SOTHIS BOT", font=fonts[20], fill="#99cbdc")
@@ -109,11 +110,16 @@ def render_help_image() -> bytes:
             # 根据实际宽度缩小字号，长中文命令不能越出卡片。
             font = fonts[23] if draw.textlength(command, font=fonts[23]) <= 516 else fonts[20]
             draw.text((x + 24, y + 116 + row * 32), command, font=font, fill="#36485c")
-    draw.text((40, 1102), "从一句指令开始", font=fonts[30], fill="#182f48")
+    if chat:
+        draw.rounded_rectangle((24, 1090, 1176, 1230), radius=22, fill="white")
+        draw.text((48, 1104), "和 Sothis 聊天", font=fonts[30], fill="#182f48")
+        draw.text((48, 1150), "@Sothis <消息>    ·    @Sothis 深度分析 <问题>    ·    @Sothis 轻聊 <消息>", font=fonts[23], fill="#36485c")
+        draw.text((48, 1186), "@Sothis 清空对话    ·    @Sothis 聊天额度", font=fonts[23], fill="#36485c")
+    draw.text((40, 1102 + extra), "从一句指令开始", font=fonts[30], fill="#182f48")
     for index, note in enumerate(notes()):
-        draw.text((40, 1153 + index * 32), note, font=fonts[20], fill="#506177")
-    draw.text((40, 1237), "帮助 / 菜单 / help / menu", font=fonts[20], fill="#237e8e")
-    draw.text((1005, 1237), "SRDS Labs", font=fonts[20], fill="#718198")
+        draw.text((40, 1153 + index * 32 + extra), note, font=fonts[20], fill="#506177")
+    draw.text((40, 1237 + extra), "帮助 / 菜单 / help / menu", font=fonts[20], fill="#237e8e")
+    draw.text((1005, 1237 + extra), "SRDS Labs", font=fonts[20], fill="#718198")
     buffer = BytesIO()
     canvas.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()

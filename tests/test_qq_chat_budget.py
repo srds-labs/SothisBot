@@ -1,0 +1,111 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from sqlite3 import connect
+from threading import Barrier
+
+import pytest
+
+from sothis_bot.qq_official.chat_budget import ChatBudget
+
+
+SOL = 'gpt-6.1-sol'
+ASTRA = 'gpt-6-astra'
+MINI = 'gpt-5.4-mini-2026-03-17'
+
+
+def budget(tmp_path, project='proj_alpha', *, large=100, small=120, clock=lambda: 1_000):
+    return ChatBudget(tmp_path / 'chat.db', project, large_limit=large, small_limit=small, clock=clock)
+
+
+def test_organization_shares_quota_across_projects_and_models(tmp_path):
+    first = budget(tmp_path)
+    other = budget(tmp_path, 'proj_beta')
+    ticket = first.reserve(SOL, 60, 40)
+    assert ticket is not None
+    assert other.reserve(ASTRA, 1, 1) is None
+    assert other.reserve(MINI, 100, 20) is not None
+    assert first.reserve(MINI, 1, 1) is None
+    with pytest.raises(ValueError):
+        other.settle(ticket, 1, 1)
+    first.settle(ticket, 40, 15, 10)
+    assert other.reserve(ASTRA, 30, 15) is not None
+    with pytest.raises(ValueError):
+        first.settle(ticket, 1, 1)
+    assert budget(tmp_path).reserve(SOL, 1, 1) is None
+
+
+def test_simultaneous_requests_cannot_claim_the_same_last_tokens(tmp_path):
+    ready = Barrier(6)
+
+    def reserve(i):
+        ledger = budget(tmp_path, f'proj_{i}')
+        ready.wait(timeout=10)
+        return ledger.reserve(SOL, 30, 20)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        tickets = list(pool.map(reserve, range(6)))
+    assert tickets.count(None) == 4
+    assert len(set(tickets) - {None}) == 2
+    assert budget(tmp_path).reserve(ASTRA, 1, 1) is None
+
+
+def test_utc_reset_and_uncertain_requests_survive_restart(tmp_path):
+    now = 86_400 - 300
+    ledger = budget(tmp_path, clock=lambda: now)
+    assert ledger.reserve(ASTRA, 60, 40) is not None
+    assert ledger.reserve(SOL, 1, 1) is None
+    now = 86_400
+    assert ledger.reserve(SOL, 60, 40) is not None
+    assert budget(tmp_path, clock=lambda: now).reserve(SOL, 1, 1) is None
+
+
+def test_midnight_holds_only_pending_or_crossing_calls_on_next_day(tmp_path):
+    now = 86_399
+    ledger = budget(tmp_path, clock=lambda: now)
+    ledger.settle(ledger.reserve(SOL, 20, 10), 20, 10)
+    crossing = ledger.reserve(ASTRA, 35, 15)
+    assert ledger.reserve(SOL, 10, 10) is not None  # 结果未知
+    now = 86_400
+    assert ledger.reserve(SOL, 30, 1) is None
+    ledger.settle(crossing, 18, 2)
+    assert ledger.reserve(SOL, 45, 15) is not None
+    assert ledger.reserve(ASTRA, 1, 1) is None
+    now += 86_400
+    assert ledger.reserve(SOL, 75, 25) is not None
+
+
+def test_accounting_uses_cached_input_subset_and_keeps_failed_call_pending(tmp_path):
+    ledger = budget(tmp_path, large=10_000, small=10_000)
+    for model in (SOL, ASTRA, MINI):
+        ticket = ledger.reserve(model, 1_200, 300)
+        ledger.settle(ticket, 1_000, 200, cached_tokens=100)
+    failed = ledger.reserve(SOL, 100, 100)
+    for usage in [(0, 0), (-1, 10), (True, 5), (3, -1), (20, 2, 21), (5, 5.0)]:
+        with pytest.raises(ValueError):
+            ledger.settle(failed, *usage)
+    with closing(connect(ledger.path)) as db:
+        assert db.execute('''
+            SELECT project, model, input_tokens, output_tokens, cached_tokens, standard_nano_usd
+            FROM chat_calls ORDER BY id
+        ''').fetchall() == [
+            ('proj_alpha', SOL, 1_000, 200, 100, 3_810_000),
+            ('proj_alpha', ASTRA, 1_000, 200, 100, 19_100_000),
+            ('proj_alpha', MINI, 1_000, 200, 100, 1_582_500),
+            ('proj_alpha', SOL, None, None, None, None),
+        ]
+    summary = ledger.summary()
+    assert '7,400 / 10,000' in summary and '8,800 / 10,000' in summary
+    assert '本机估算' in summary and 'proj_alpha' not in summary
+
+
+def test_limits_can_only_be_lowered_and_invalid_calls_do_not_reserve(tmp_path):
+    for large, small in [(250_001, 1), (1, 2_500_001), (-1, 1), (1, False), (1.5, 1)]:
+        with pytest.raises(ValueError):
+            budget(tmp_path, large=large, small=small)
+    ledger = budget(tmp_path, small=0)
+    for args in [('unknown', 1, 1), (SOL, 0, 1), (MINI, 1, -1), (ASTRA, True, 1)]:
+        with pytest.raises(ValueError):
+            ledger.reserve(*args)
+    assert not ledger.path.exists()
+    assert ledger.reserve(MINI, 1, 1) is None
+    assert ledger.reserve(SOL, 90, 10) is not None

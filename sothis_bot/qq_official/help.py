@@ -6,9 +6,9 @@ from nonebot.adapters.qq import MessageSegment
 from sothis_bot.services.help_menu import render_help_image
 
 
-async def send_help(bot, event):
+async def send_help(bot, event, *, chat=False):
     try:
-        image = await asyncio.to_thread(render_help_image)
+        image = await asyncio.to_thread(render_help_image, chat=chat)
         await bot.send(event, MessageSegment.file_image(image))
     except Exception as exc:
         from .preview import report

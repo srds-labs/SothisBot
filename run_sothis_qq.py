@@ -97,6 +97,8 @@ def main():
         from sothis_bot.qq_official.runtime_services import build_services, build_migration_queries
         catalog = CardCatalog(config.catalog_path) if config.catalog_path else None
         services = build_services(Path.home(), Path(directory), catalog)
+        from sothis_bot.qq_official.chat import load_chat
+        services['chat'] = load_chat(Path.home(), Path(directory), config.app_id)
         services['queries'] = build_migration_queries(Path.home(), catalog, price_backend=services.get('price_backend'),
                                                        config=config, credential_directory=Path(directory))
         register(config, **services)
