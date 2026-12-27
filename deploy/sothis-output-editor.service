@@ -11,7 +11,11 @@ UMask=0077
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
-PrivateTmp=true
+# 麦麦的本机控制套接字在 /tmp/maibot-<uid>。网站临时文件单独存放。
+PrivateTmp=false
+RuntimeDirectory=sothis-output-editor
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=%t/sothis-output-editor
 
 [Install]
 WantedBy=default.target

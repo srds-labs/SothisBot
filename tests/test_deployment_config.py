@@ -4,6 +4,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_editor_keeps_maibot_socket_visible_and_temp_files_private():
+    unit = (ROOT / "deploy" / "sothis-output-editor.service").read_text(encoding="utf-8")
+    lines = set(unit.splitlines())
+    assert "PrivateTmp=false" in lines
+    assert "PrivateTmp=true" not in lines
+    assert "RuntimeDirectory=sothis-output-editor" in lines
+    assert "RuntimeDirectoryMode=0700" in lines
+    assert "Environment=TMPDIR=%t/sothis-output-editor" in lines
+    assert "UMask=0077" in lines
+    assert "NoNewPrivileges=true" in lines
+
+
 def test_workflow_deploys_main_push_over_ssh():
     workflow = (ROOT / ".github" / "workflows" / "deploy.yml").read_text(encoding="utf-8")
 
