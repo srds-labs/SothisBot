@@ -1,10 +1,12 @@
 """使用本机临时 WebSocket 服务和合成会话，不连接 QQ 或模型。"""
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime
 import json
 from pathlib import Path
 import runpy
 import sys
+import time
 from types import SimpleNamespace
 
 from aiohttp import web
@@ -150,7 +152,8 @@ def test_timeout_disconnect_and_cancel_never_replay(monkeypatch):
     asyncio.run(check())
 
 
-def test_hook_copies_only_the_real_reply_target(monkeypatch):
+@pytest.fixture
+def reply_plugin(monkeypatch):
     hooks = []
 
     def register(hook, **options):
@@ -160,7 +163,14 @@ def test_hook_copies_only_the_real_reply_target(monkeypatch):
     monkeypatch.setitem(sys.modules, 'maibot_sdk', SimpleNamespace(MaiBotPlugin=object, HookHandler=register))
     folder = Path(__file__).resolve().parents[1] / 'deploy/maibot/sothis_reply'
     plugin = runpy.run_path(str(folder / 'plugin.py'))['create_plugin']()
-    assert hooks == ['send_service.after_build_message']
+    assert hooks == ['chat.receive.after_process', 'maisaka.planner.before_request',
+                     'maisaka.planner.after_response', 'send_service.after_build_message']
+    asyncio.run(plugin.on_load())
+    return plugin
+
+
+def test_hook_copies_only_the_real_reply_target(reply_plugin):
+    plugin = reply_plugin
     message = {'platform': 'sothis', 'message_info': {'additional_config': {'x': 1}}, 'reply_to': EVENT}
     result = asyncio.run(plugin.tag_reply(message, typing=False))
     assert result['modified_kwargs']['typing'] is False
@@ -169,6 +179,72 @@ def test_hook_copies_only_the_real_reply_target(monkeypatch):
     assert message['message_info']['additional_config'] == {'x': 1}
     message['platform'] = 'webui'
     assert asyncio.run(plugin.tag_reply(message)) == {'action': 'continue'}
+
+
+def _incoming(session, event, stamp, mention=True):
+    return dict(session_id=session, message_id=event, platform='sothis', timestamp=str(stamp),
+                message_info=dict(additional_config=dict(at_bot=mention)))
+
+
+def _history(stamp):
+    return [dict(item_type='UserMessageItem', meta=dict(timestamp=datetime.fromtimestamp(stamp).isoformat()))]
+
+
+def _reply_call(**args):
+    return [dict(item_type='FunctionCallItem', tool_call=dict(func_name='reply', args=args))]
+
+
+def test_mai_omitted_target_is_bound_once_to_the_actual_mention(reply_plugin):
+    async def check():
+        stamp = time.time()
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp))
+        await reply_plugin.plan(GROUP, _history(stamp))
+        await reply_plugin.record_mention(_incoming(GROUP, SECOND, stamp + .01, False))
+        items = _reply_call(reply_intent='问候')
+        result = await reply_plugin.bind_target(GROUP, items, total_tokens=100)
+        updated = result['modified_kwargs']
+        assert updated['session_id'] == GROUP and updated['total_tokens'] == 100
+        assert updated['output_items'] == _reply_call(reply_intent='问候', msg_id=EVENT)
+        assert items == _reply_call(reply_intent='问候')
+        assert await reply_plugin.bind_target(GROUP, items) == {'action': 'continue'}
+        await reply_plugin.plan(GROUP, _history(stamp))
+        assert await reply_plugin.bind_target(GROUP, items) == {'action': 'continue'}
+    asyncio.run(check())
+
+
+def test_mai_never_guesses_from_group_or_retargets_a_late_answer(reply_plugin):
+    async def check():
+        stamp = time.time() - 1
+        skip = {'action': 'continue'}
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp))
+        for session, history in ((OTHER, _history(stamp)), (GROUP, _history(stamp - 1))):
+            await reply_plugin.plan(session, history)
+            assert await reply_plugin.bind_target(session, _reply_call()) == skip
+        await reply_plugin.plan(GROUP, _history(stamp))
+        await reply_plugin.record_mention(_incoming(GROUP, SECOND, stamp + .1))
+        assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
+        await reply_plugin.plan(GROUP, _history(stamp + .1))
+        assert await reply_plugin.bind_target(GROUP, _reply_call(msg_id=EVENT)) == skip
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp - 60))
+        await reply_plugin.plan(GROUP, _history(stamp - 60))
+        assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp, False))
+        await reply_plugin.plan(GROUP, _history(stamp))
+        assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
+    asyncio.run(check())
+
+
+def test_mai_wait_and_expired_plans_do_not_turn_into_replies(reply_plugin, monkeypatch):
+    async def check():
+        stamp = time.time() - 2
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp))
+        await reply_plugin.plan(GROUP, _history(stamp))
+        wait = [dict(item_type='FunctionCallItem', tool_call=dict(func_name='wait', args={}))]
+        assert await reply_plugin.bind_target(GROUP, wait) == {'action': 'continue'}
+        await reply_plugin.plan(GROUP, _history(stamp))
+        monkeypatch.setattr(time, 'time', lambda: stamp + 56)
+        assert await reply_plugin.bind_target(GROUP, _reply_call()) == {'action': 'continue'}
+    asyncio.run(check())
 
 
 def test_credentials_and_url_cannot_be_repurposed():

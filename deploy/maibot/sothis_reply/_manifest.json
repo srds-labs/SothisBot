@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "id": "sothis.reply",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Sothis 回复关联",
   "description": "在麦麦发送给 Sothis 的消息中保留原始回复目标。",
   "author": {"name": "SRDS Labs", "url": "https://github.com/srds-labs"},

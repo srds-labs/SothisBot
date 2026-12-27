@@ -13,6 +13,8 @@
 - 旧配置保留原截止日。已有麦麦密钥时用菜单 4 或 `--renew` 切换长期或限时，`--disable` 撤下凭据。配置会重启官方 QQ，模型配置共用一份，后台群列表不变。未接线时仍能管理群，聊天内容不会送进麦麦。
 - 启动器选 2 会临时建立仅本机的 SSH 转发并使用麦麦的一次性登录，终端保持打开。可管理[身份与人格](https://docs.maibot.chat/manual/personality)和[人物画像](https://docs.maibot.chat/manual/webui/memory-management)。不要将原生 WebUI 暴露到公网，不给麦麦填写真实上游 Key，不要开启其他适配器或跨群共享。
 - 麦麦用 GPT-6.1 Sol 规划和生成，预留不足可在请求前切换 GPT-5.4 mini。提炼群友记忆使用 mini。多次模型调用分别预留、计数和估价，失败不退还不明用量。未配置付费向量、图片、音频、联网工具。账本无法感知组织中其它 API 客户的消耗。
+- 麦麦 1.5.0 的「分析」约每 15 分钟更新。需要核对刚才的请求时，在「模型配置」查看对应任务最近 24 小时的请求数。规划、回复生成、记忆处理和 QQ 送达是不同步骤。
+- 麦麦的 `reply` 工具可省略 `msg_id`。Sothis 插件只对当前会话中本次规划确实包含的 @ 补上原消息编号，55 秒后失效。明确的其他目标、普通群聊和等待决策不会被改写。Sothis 仍需匹配正在等待的群与消息编号才会回复。
 - 部署时保留现有官方 QQ 虚拟环境。另建 `~/sothis-mai/.venv`，Python 3.12 安装 `maibot==1.5.0`，仅对新实例执行 `~/sothis-mai/.venv/bin/python -I deploy/maibot/init_instance.py ~/sothis-mai/instance`，将 `deploy/maibot/sothis_reply` 整个目录复制到实例的 `plugins/`。此钩子将答案关联到原始提问，缺少关联一律不回 QQ。主机服务模板按 xyk 和 UID 1000 编写，启用前核对用户与路径，安装同目录的 tmpfiles 配置并执行 `systemd-tmpfiles --create`。实例有独立数据和随机本地凭据，不纳入 Git 或普通日志。宿主只监听 127.0.0.1 的 18811，模型网关在官方 QQ 进程的 18812。系统服务 `sothis-mai.service` 仅获本机网络，管理后台和 QQ 的用户服务共享独立 release。
 - 回退时暂停相关群，停止麦麦服务，恢复原官方 QQ release 指针，重启官方 QQ 和文案后台，核验重连及鉴权。保留麦麦实例、群授权库和用量账本，不用旧备份覆盖新增数据。
 
