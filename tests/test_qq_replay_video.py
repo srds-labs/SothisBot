@@ -114,6 +114,58 @@ def test_untrusted_urls_rejected_before_network(url):
     assert str(replay_file.download_url('multimedia.nt.qq.com.cn/download?a=1')) == 'https://multimedia.nt.qq.com.cn/download?a=1'
 
 
+@pytest.mark.parametrize('prefix', ['https://', '//', ''])
+def test_group_file_cdn_keeps_signed_path_and_query(prefix):
+    path = '/a%2fb/对战 01 G1.yrp?name=对战 01&k=ab+%2B%2F%3D&link=https://example.invalid/x'
+    raw = prefix + 'gzc-download.ftn.qq.com' + path
+    incoming = event(attachments=[dict(FILE, filename='对战 01 G1.yrp', url=raw)])
+    url = replay_file.download_url(incoming._sothis_replay.url)
+    assert url.raw_host == 'gzc-download.ftn.qq.com' and url.scheme == 'https' and url.port == 443
+    assert url.raw_path_qs == path.replace('对战', '%E5%AF%B9%E6%88%98').replace(' ', '%20')
+
+
+@pytest.mark.parametrize('authority', [
+    'ftn.qq.com', '.ftn.qq.com', 'a.b-download.ftn.qq.com', 'a-download.ftn.qq.com.',
+    'a-download.ftn.qq.com.evil.invalid', 'fakeftn.qq.com', 'a-download.ftn.qq.com@localhost',
+    'a-download.ftn.qq.com:80', 'a-download.ftn.qq.com:443@evil.invalid', 'a-download.ftn.qq.com:443:',
+    'a-download.ftn.qq.com:', 'a-download.ftn.qq.com:0443', 'a-download.ftn.qq.com?x',
+    ' a-download.ftn.qq.com', 'a -download.ftn.qq.com', 'a-download.ftn.qq.com%2f', '伪-download.ftn.qq.com',
+    'a.ftn.qq.com', '-download.ftn.qq.com', 'a_b-download.ftn.qq.com', 'a'*55 + '-download.ftn.qq.com',
+])
+def test_group_file_cdn_strict_authority(authority):
+    with pytest.raises(replay_file.RejectedFile, match='address'):
+        replay_file.download_url('//' + authority + '/file')
+
+
+def test_group_file_cdn_checks_resolved_addresses():
+    async def run():
+        resolver = replay_file.QQResolver()
+        lookup = AsyncMock(return_value=[{'host': '1.1.1.1'}])
+        with patch.object(replay_file.ThreadedResolver, 'resolve', lookup):
+            assert await resolver.resolve('njc-download.ftn.qq.com', 443) == lookup.return_value
+            for host, port in [('njc-download.ftn.qq.com', 80), ('a-download.ftn.qq.com.evil.invalid', 443)]:
+                with pytest.raises(OSError):
+                    await resolver.resolve(host, port)
+            lookup.assert_awaited_once()
+            lookup.return_value.append({'host': '127.0.0.1'})
+            with pytest.raises(OSError):
+                await resolver.resolve('njc-download.ftn.qq.com', 443)
+    asyncio.run(run())
+
+
+def test_rejected_address_reports_categories_only(capsys):
+    bot = SimpleNamespace(send=AsyncMock())
+    jobs = replay_video.ReplayVideos(ResultDelivery(ReplyPager()))
+    raw = 'https://privatezone-download.ftn.qq.com:8443/秘密 01.yrp?key=synthetic-signature'
+    with patch.object(replay_file.aiohttp, 'ClientSession') as client:
+        asyncio.run(jobs.reply(bot, event(attachments=[dict(FILE, url=raw)])))
+        client.assert_not_called()
+    output = capsys.readouterr().out
+    assert 'replay_rejected_address_port_https_ftn_other_space_utf8' in output
+    assert all(marker not in output for marker in ('privatezone', 'qq.com', '8443', '01.yrp', 'synthetic'))
+    assert '下载失败' in bot.send.await_args.args[1]
+
+
 @pytest.mark.parametrize('blocked', ['10.0.0.1', '127.0.0.1', '169.254.169.254', '224.0.0.1', '::1'])
 def test_checked_dns_is_used_by_connector(blocked):
     async def run():
@@ -138,6 +190,13 @@ def fetch(blocks, *, status=200, headers=None, length=None, size=None):
         assert not client.call_args.kwargs['trust_env'] and not client.call_args.kwargs['auto_decompress']
         assert session.__aenter__.return_value.get.call_args.kwargs['allow_redirects'] is False
         return data
+
+
+@pytest.mark.parametrize('status, category', [(200, 'encoding'), (302, 'redirect'), (403, '403'), (503, 'other')])
+def test_rejected_response_reports_categories_only(status, category):
+    with pytest.raises(replay_file.RejectedFile) as exc:
+        fetch([], status=status, headers={'Content-Encoding': 'gzip', 'Location': URL})
+    assert exc.value.diagnostic == 'response_' + category
 
 
 def test_bounded_stream_and_header():

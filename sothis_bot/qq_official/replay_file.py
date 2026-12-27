@@ -1,8 +1,10 @@
 """只接收 QQ 网关直接投递的群录像，不解析正文、引用、转发或用户路径。"""
 from dataclasses import dataclass
 from ipaddress import ip_address
+import re
 import socket
 import struct
+from urllib.parse import quote
 
 import aiohttp
 from aiohttp.resolver import ThreadedResolver
@@ -13,6 +15,8 @@ from yarl import URL
 MAX_REPLAY_BYTES = 2 * 1024 * 1024
 MAX_BODY_BYTES = 0x80000
 QQ_FILE_HOSTS = frozenset({'grouptalk.c2c.qq.com', 'multimedia.nt.qq.com.cn'})
+# 群文件由 QQ 的区域下载站投递，如 gzc-download.ftn.qq.com。只允许单个区域标签。
+QQ_GROUP_FILE_HOST = re.compile(r'[a-z0-9]{1,54}-download\.ftn\.qq\.com')
 
 
 @dataclass(frozen=True, repr=False)
@@ -28,6 +32,7 @@ class RejectedFile(ValueError):
         if reason not in {'address', 'size', 'response', 'header'}:
             raise ValueError('未知拒绝类型')
         self.reason = reason
+        self.diagnostic = reason
         super().__init__(reason)
 
 
@@ -57,23 +62,55 @@ def direct_replay(data):
     return ReplayFile(item.get('url'), item.get('size'))
 
 
+def qq_file_host(host):
+    return host in QQ_FILE_HOSTS or QQ_GROUP_FILE_HOST.fullmatch(host) is not None
+
+
 def download_url(raw):
-    if (not isinstance(raw, str) or not 1 <= len(raw) <= 8192 or not raw.isascii()
-            or not raw.isprintable() or any(c in raw for c in ' \\#')):
-        raise RejectedFile('address')
-    # 部分 QQ 事件省略协议。用与实际请求相同的解析器，保留签名参数的原编码。
-    url = URL(raw if '://' in raw else 'https://' + raw, encoded=True)
-    if (url.scheme != 'https' or url.raw_host not in QQ_FILE_HOSTS or url.port != 443
-            or url.user is not None or url.password is not None or url.path == '/'):
-        raise RejectedFile('address')
-    return url
+    if not isinstance(raw, str) or not 1 <= len(raw) <= 8192:
+        error = RejectedFile('address')
+        error.diagnostic = 'address_length' if raw else 'address_missing'
+        raise error
+    # 仅处理开头的协议，路径或签名参数本身也可能含有 ://。
+    prefix = re.match(r'(?:([a-zA-Z][a-zA-Z0-9+.-]*):)?//', raw)
+    scheme = (prefix[1] or 'relative').lower() if prefix else 'omitted'
+    authority, _, tail = raw[prefix.end() if prefix else 0:].partition('/')
+    host, colon, port = authority.lower().partition(':')
+
+    def reject(reason):
+        # 仅记录固定枚举，不记录实际主机、端口、文件名或参数。
+        protocol = scheme if scheme in ('http', 'https', 'relative', 'omitted') else 'other'
+        site = ('ftn' if QQ_GROUP_FILE_HOST.fullmatch(host) else 'known' if host in QQ_FILE_HOSTS
+                else 'ftn_other' if host.endswith('.ftn.qq.com') else 'qq' if host.endswith(('.qq.com', '.qq.com.cn'))
+                else 'qpic' if host.endswith('.qpic.cn') else 'other')
+        service = 'default' if not colon else port if port in ('443', '80') else 'other'
+        flags = ('_space' if ' ' in raw else '') + ('_utf8' if not raw.isascii() else '')
+        error = RejectedFile('address')
+        error.diagnostic = f'address_{reason}_{protocol}_{site}_{service}{flags}'
+        raise error
+
+    if prefix and prefix[1] and scheme != 'https':
+        reject('scheme')
+    if not raw.isprintable() or '\\' in raw or '#' in raw:
+        reject('syntax')
+    if not authority.isascii() or not qq_file_host(host):
+        reject('host')
+    if colon and port != '443':
+        reject('port')
+    if not tail or tail.startswith('?'):
+        reject('path')
+    # 仅编码路径、查询中的非 URL 字符，保持已有百分号编码、加号及签名参数顺序。
+    encoded = quote(tail, safe="/%:@!$&'()*+,;=-._~?")
+    if len(authority) + len(encoded) + 1 > 8192:
+        reject('length')
+    return URL('https://' + authority.lower() + '/' + encoded, encoded=True)
 
 
 class QQResolver(ThreadedResolver):
     """校验连接器实际使用的解析结果，避免另一次解析切换到内网地址。"""
 
     async def resolve(self, host, port=0, family=socket.AF_INET):
-        if host not in QQ_FILE_HOSTS or port != 443:
+        if not qq_file_host(host) or port != 443:
             raise OSError('非 QQ 下载主机')
         addresses = await super().resolve(host, port, family)
         for address in addresses:
@@ -111,8 +148,13 @@ async def download_replay(attachment):
             timeout=aiohttp.ClientTimeout(total=30), headers={'Accept-Encoding': 'identity'},
     ) as client:
         async with client.get(url, allow_redirects=False) as response:
-            if response.status != 200 or response.headers.get('Content-Encoding', 'identity') != 'identity':
-                raise RejectedFile('response')
+            status = response.status
+            if status != 200 or response.headers.get('Content-Encoding', 'identity') != 'identity':
+                error = RejectedFile('response')
+                category = ('encoding' if status == 200 else 'redirect' if 300 <= status < 400
+                            else str(status) if status in (401, 403, 404, 410, 429) else 'other')
+                error.diagnostic = 'response_' + category
+                raise error
             length = response.content_length
             if length is not None and (length > MAX_REPLAY_BYTES or (size is not None and length != size)):
                 raise RejectedFile('size')

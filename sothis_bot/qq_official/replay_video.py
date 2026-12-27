@@ -51,7 +51,7 @@ class ReplayVideos:
             try:
                 data = await asyncio.wait_for(self.convert(event._sothis_replay), timeout=budget)
             except RejectedFile as exc:
-                report('replay_rejected_' + exc.reason)
+                report('replay_rejected_' + exc.diagnostic)
                 if exc.reason == 'header':
                     text = '请发送有效的单人对战 .yrp 录像。'
                 elif exc.reason == 'size':
