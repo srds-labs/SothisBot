@@ -124,6 +124,10 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             robot = getattr(event.author, 'bot', False)
             addressed = _addressed(event)
             command, argument = parse_command(request.text)
+            # 与群内撤销按钮共用已验证的机器人管理员，QQ群角色不授予权限。
+            # 在去重、忙碌提示和聊天观察前拦截，避免普通群员触发任何回复。
+            if command == '群码' and not argument and request.actor.opaque_id not in config.admins:
+                return
             control = mai is not None and command in _MAI_CONTROLS and not argument
             if robot or (request.shared_video is None and not addressed and not control and not is_group_request(
                     request.text, price_active=(price_backend is not None and price_backend.active(key))

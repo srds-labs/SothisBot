@@ -6,9 +6,10 @@
 
 ### 麦麦多群模式
 
-- 在[麦麦测试群](https://bot.xyk.one/#maimai)使用既有管理登录。在目标群发 `@Sothis 群码` 后填入 8 位短码，10 分钟内有效。每群分别添加。仅获取群码不会启用群，群码不进模型。暂停或移除只阻止后续消息和在途回答，不清理已存记录或已经提交的后台任务。
+- 在[麦麦测试群](https://bot.xyk.one/#maimai)使用既有管理登录。用 Sothis 已验证的管理员账号在目标群发 `群码` 或 `@Sothis 群码` 后填入 8 位短码，10 分钟内有效。其他成员发命令时机器人保持静默，群主和群管理员身份也不授予取码权限。每群分别添加。仅获取群码不会启用群，群码不进模型。暂停或移除只阻止后续消息和在途回答，不清理已存记录或已经提交的后台任务。
 - 希望理解普通群聊时，群主按 [QQ 消息范围设置](https://bot.q.qq.com/wiki/) 开启获取全部消息。试发一条无敏感内容的普通消息，再由另一个成员 @Sothis 询问前文。用 `@Sothis 麦麦状态` 查看本群状态。群内的机器人能否互相可见取决于 QQ 投递。
-- 先完成下节 1–3 的额度检查。管理电脑双击 `scripts/maimai.cmd`，选 3，或单独运行 `python scripts/setup_qq_chat.py --maimai`。仅在本机终端输入专用项目 ID、核实截止日期和隐藏的 API Key。它重启官方 QQ，模型配置共用一份，后台群列表不变。使用 `--renew` 更新期限，`--disable` 撤下凭据。未接线时仍能管理群，聊天内容不会送进麦麦。
+- 先完成下节 1–3 的额度检查。在同一项目的 [API Keys](https://platform.openai.com/api-keys) 创建专用密钥，限制为 Responses API 写入。管理电脑双击 `scripts/maimai.cmd`，选 3，或单独运行 `python scripts/setup_qq_chat.py --maimai`。输入项目 ID，确认赠额可用后输入 `1` 仅试到 UTC 当天结束，或自行指定截止日期，最后在隐藏提示中粘贴密钥。无法确认免费时在日期提示处直接回车退出。
+- 截止日是 Sothis 自动暂停聊天的日期，和 OpenAI 的每日赠额重置、API Key 有效期各自独立。到期后重新核实并用菜单 4 或 `--renew` 延长，`--disable` 撤下凭据。配置会重启官方 QQ，模型配置共用一份，后台群列表不变。未接线时仍能管理群，聊天内容不会送进麦麦。
 - 启动器选 2 会临时建立仅本机的 SSH 转发并使用麦麦的一次性登录，终端保持打开。可管理[身份与人格](https://docs.maibot.chat/manual/personality)和[人物画像](https://docs.maibot.chat/manual/webui/memory-management)。不要将原生 WebUI 暴露到公网，不给麦麦填写真实上游 Key，不要开启其他适配器或跨群共享。
 - 麦麦用 GPT-6.1 Sol 规划和生成，预留不足可在请求前切换 GPT-5.4 mini。提炼群友记忆使用 mini。多次模型调用分别预留、计数和估价，失败不退还不明用量。未配置付费向量、图片、音频、联网工具。账本无法感知组织中其它 API 客户的消耗。
 - 部署时保留现有官方 QQ 虚拟环境。另建 `~/sothis-mai/.venv`，Python 3.12 安装 `maibot==1.5.0`，仅对新实例执行 `~/sothis-mai/.venv/bin/python -I deploy/maibot/init_instance.py ~/sothis-mai/instance`，将 `deploy/maibot/sothis_reply` 整个目录复制到实例的 `plugins/`。此钩子将答案关联到原始提问，缺少关联一律不回 QQ。主机服务模板按 xyk 和 UID 1000 编写，启用前核对用户与路径，安装同目录的 tmpfiles 配置并执行 `systemd-tmpfiles --create`。实例有独立数据和随机本地凭据，不纳入 Git 或普通日志。宿主只监听 127.0.0.1 的 18811，模型网关在官方 QQ 进程的 18812。系统服务 `sothis-mai.service` 仅获本机网络，管理后台和 QQ 的用户服务共享独立 release。

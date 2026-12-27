@@ -48,7 +48,7 @@ def main():
     print('1  管理 QQ 测试群')
     print('2  打开麦麦人格和记忆后台')
     print('3  接通或更换 OpenAI 专用项目')
-    print('4  更新已核实的免费额度期限')
+    print('4  复查免费额度后延长聊天时间')
     try:
         choice = input('请输入序号 > ').strip()
         if choice == '1':

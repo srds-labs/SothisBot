@@ -15,6 +15,26 @@ def data():
                 key='sk-' + 'synthetic' * 3, pair_digest=hashlib.sha256(b'PairExample1').hexdigest())
 
 
+@pytest.mark.parametrize('mode', ['--maimai', '--renew'])
+def test_review_shortcut_uses_today_utc_only(mode, monkeypatch):
+    public = iter(['proj_example', '1'] if mode == '--maimai' else ['1'])
+    monkeypatch.setattr('builtins.input', lambda _: next(public))
+    monkeypatch.setattr(setup.getpass, 'getpass', lambda _: data()['key'])
+    calls = []
+    monkeypatch.setattr(setup.subprocess, 'run', lambda *a, **kw: calls.append(json.loads(kw['input'])))
+    assert setup.main([mode]) == 0
+    field = 'valid_until' if mode == '--maimai' else 'renew_until'
+    assert calls[0][field] == datetime.now(timezone.utc).date().isoformat()
+
+
+def test_empty_review_aborts_before_key_and_ssh(monkeypatch):
+    public = iter(['proj_example', ''])
+    monkeypatch.setattr('builtins.input', lambda _: next(public))
+    monkeypatch.setattr(setup.getpass, 'getpass', lambda _: pytest.fail('不能索取密钥'))
+    monkeypatch.setattr(setup.subprocess, 'run', lambda *a, **kw: pytest.fail('不能连接 SSH'))
+    assert setup.main(['--maimai']) == 1
+
+
 def test_input_and_output_never_include_secrets(monkeypatch, capsys):
     sample = data()
     public = iter([sample['project'], sample['valid_until']])

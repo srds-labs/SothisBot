@@ -19,7 +19,7 @@ from test_qq_migration import bot, event
 from test_official_shared_video import shared_event
 
 
-def make(home, *, wired=True):
+def make(home, *, wired=True, admins=frozenset({'u'})):
     service = make_service(home, pair_digest='0' * 64, pair_expires=0) if wired else None
     assert not wired or service.maimai
     mai = MaiChat(home, 'app', service, dict(bot_id='a'*32, token='b'*64, model_token='c'*64))
@@ -27,7 +27,8 @@ def make(home, *, wired=True):
     mai.transport.connected = True
     mai.transport.submit.return_value = '回答'
     mai._listening = True
-    config = PilotConfig('app', 'synthetic', users=frozenset({'u'}), accept_joined_groups=True)
+    config = PilotConfig('app', 'synthetic', users=frozenset({'u', 'guest'}), admins=admins,
+                         accept_joined_groups=True)
     return mai, plugin.register(config, mai=mai).handlers[0].call, bot()
 
 
@@ -112,6 +113,36 @@ def test_slash_status_stays_local_with_model_ready(tmp_path):
         await sdk_handle(handle, client, qq_message('<@MEMBERID> /麦麦状态'))
         mai.transport.submit.assert_not_awaited()
         assert str(client.send_to_group.await_args.kwargs['message']) == '本群已接入麦麦。'
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('kind,text', [
+    ('group', '群码'), ('group', '/群码'), ('group_at', '群码'), ('group', '<@MEMBERID> 群码')
+])
+def test_group_code_ignores_non_admin_even_in_enrolled_group(tmp_path, kind, text):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        incoming = qq_message(text, kind=kind, target='self' if '<@' in text else None,
+                              author=dict(id='guest', member_openid='guest', bot=False, member_role='admin'))
+        with patch.object(mai, 'issue', new_callable=AsyncMock) as issue:
+            await sdk_handle(handle, client, incoming)
+            issue.assert_not_awaited()
+        client.send_to_group.assert_not_awaited()
+        mai.transport.submit.assert_not_awaited()
+        await handle(client, event('group', user='guest', text='ping', id='normal'))
+        assert 'pong' in str(client.send_to_group.await_args.kwargs['message']).lower()
+    asyncio.run(run())
+
+
+def test_group_code_never_defaults_to_public_without_admin(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path, admins=frozenset())
+        await handle(client, event('group', text='群码'))
+        client.send_to_group.assert_not_awaited()
+        mai.transport.submit.assert_not_awaited()
+        assert not mai.scope.path.exists()
     asyncio.run(run())
 
 

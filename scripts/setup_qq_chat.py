@@ -40,14 +40,23 @@ def _check(data):
 
 def _prompt(renew=False, *, maimai=False):
     if not renew:
+        print('先在 OpenAI 平台选好机器人专用项目，准备该项目的 API Key。')
+        print('https://platform.openai.com/api-keys')
         project = input('OpenAI 项目 ID（proj_ 开头）> ').strip()
-    print('请确认该项目已启用输入输出共享，组织余额为正，每日赠额无其他占用，且不会产生额外费用。')
-    until = input('如已核实，请填额度有效期 UTC YYYY-MM-DD（今天起最多 30 天）> ').strip()
+        if not re.fullmatch(r'proj_[A-Za-z0-9_-]{1,128}', project):
+            raise ValueError
+    print('确认此项目已开启输入输出共享并享有每日赠额，组织余额为正，赠额没有其他占用。')
+    print('超额或不在赠额范围内的请求会收费。无法确认免费时，按回车退出。')
+    today = datetime.now(timezone.utc).date()
+    print('下面设置 Sothis 何时自动暂停聊天。无需查询 OpenAI 到期日，复查后可用菜单 4 延长。')
+    until = input(f'已核实可免费使用，输入 1 试到今天结束（{today} UTC），或填截止日 YYYY-MM-DD（最多向后 30 天）> ').strip()
+    if not until:
+        return None
+    if until == '1':
+        until = today.isoformat()
     _validate_until(until)
     if renew:
         return {'renew_until': until}
-    if not re.fullmatch(r'proj_[A-Za-z0-9_-]{1,128}', project):
-        raise ValueError
     with warnings.catch_warnings():
         # 非交互终端不能隐藏输入时直接停止。
         warnings.simplefilter('error', getpass.GetPassWarning)
@@ -154,7 +163,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--disable', action='store_true', help='撤下聊天凭据并重启官方 QQ 服务')
-    mode.add_argument('--renew', action='store_true', help='更新额度有效期，保持原密钥和群配对')
+    mode.add_argument('--renew', action='store_true', help='复查赠额后更新聊天暂停日期，保留密钥和群配对')
     mode.add_argument('--maimai', action='store_true', help='只接通麦麦模型，群列表由管理后台指定')
     mode.add_argument('--install', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
@@ -163,10 +172,16 @@ def main(argv=None):
             _install(Path.home(), json.load(sys.stdin))
             return 0
         data = {'disable': True} if args.disable else _prompt(args.renew, maimai=args.maimai)
+        if data is None:
+            print('已退出，配置未更改。')
+            return 1
         subprocess.run(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', 'server', _REMOTE],
                        input=json.dumps(data).encode('ascii'), check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except (KeyboardInterrupt, EOFError, ValueError, getpass.GetPassWarning):
+    except (KeyboardInterrupt, EOFError):
+        print('已取消。')
+        return 1
+    except (ValueError, getpass.GetPassWarning):
         print('已取消或输入无效，请检查项目 ID、日期、密钥和短语格式。', file=sys.stderr)
         return 1
     except Exception:
@@ -175,7 +190,7 @@ def main(argv=None):
     if args.disable:
         print('已关闭官方 QQ 聊天。')
     elif args.renew:
-        print('已更新额度有效期，原群配对保持不变。')
+        print(f"聊天可用至 {data['renew_until']}（UTC），原群配对保持不变。")
     elif args.maimai:
         print('模型接线完成，请在 https://bot.xyk.one/#maimai 管理测试群。')
     else:
