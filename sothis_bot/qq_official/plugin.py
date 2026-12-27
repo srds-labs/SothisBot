@@ -17,6 +17,7 @@ from nonebot.adapters.qq.event import InteractionCreateEvent
 from .events import request_from_event, EventGate
 from .business import Queries, HISTORY
 from .results import ResultDelivery
+from .replay_video import ReplayVideos, REPLY_LIFETIME
 from .delivery import context
 from .media import NamedFileBot
 import asyncio
@@ -72,6 +73,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         catalog = CardCatalog(config.catalog_path)
     queries = queries or Queries(catalog, image_loader=image_loader)
     results = ResultDelivery(pager)
+    replays = ReplayVideos(results)
     from .alias_choices import AliasChoices, COMMANDS as alias_commands
     choices = AliasChoices(catalog)
     from .price_history import HistoryButtons
@@ -118,6 +120,15 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             return
         request = request_from_event(bot, event)
         key = context(bot, event)
+        if replays.accepts(bot, event):
+            if not pager.capacity(event, 'group', lifetime=REPLY_LIFETIME) or not gate.claim(request):
+                return
+            try:
+                if queries.state is None or await asyncio.to_thread(queries.state.claim_event, request):
+                    await replays.reply(bot, event)
+            except Exception as exc:
+                report('replay_request_failed', exc)
+            return
         if key is None or not pager.capacity(event, key[1], lifetime=3600 if is_download_request(request) else None):
             return
         if isinstance(event, GroupMessageCreateEvent):
