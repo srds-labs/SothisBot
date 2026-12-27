@@ -11,14 +11,16 @@ async function api(path, body) {
   return result;
 }
 const maiPanel = createMaiPanel($, el, api);
-function maiPage() { return location.hash === '#maimai'; }
+function maiPage() { return !!maiPanel.page(); }
 function heading() {
   const mai = maiPage();
-  document.title = mai ? 'Sothis Bot · 麦麦测试群' : 'Sothis Bot · 功能与文案';
+  const title = mai ? '麦麦管理 · ' + maiPanel.page().textContent : '功能与文案';
+  document.title = 'Sothis Bot · ' + title;
+  $('brand-section').textContent = mai ? '麦麦管理' : '功能与文案';
   $('mai-link').hidden = mai;
   $('editor-link').hidden = !mai;
-  $('login-title').textContent = mai ? '麦麦测试群' : '把每一句话，改成你的表达。';
-  $('login-note').textContent = mai ? '登录后用群码添加群，分别管理每个群的聊天开关。' : '按功能查看迁移进度，编辑机器人在不同场景下的回复。';
+  $('login-title').textContent = mai ? title : '把每一句话，改成你的表达。';
+  $('login-note').textContent = mai ? '管理测试群，调整麦麦的说话方式和她对群友的印象。' : '按功能查看迁移进度，编辑机器人在不同场景下的回复。';
   $('login-submit').textContent = mai ? '登录管理后台' : '登录文案后台';
 }
 function showLogin() { maiPanel.hide(); $('login').hidden = false; $('workspace').hidden = true; $('logout').hidden = true; }
@@ -112,7 +114,8 @@ async function load() {
   selectFeature(data.features[feature]?feature:Object.keys(data.features)[0],key);
 }
 heading();
-window.addEventListener('hashchange', async () => {
+window.addEventListener('hashchange', async event => {
+  if (!maiPanel.canLeave()) { history.replaceState(null, '', event.oldURL); return; }
   heading();
   if ($('logout').hidden) return;
   if (!maiPage()) {
@@ -133,7 +136,7 @@ async function mutate(operation) {
   finally{$('workspace').inert=false;$('save').disabled=false;updatePublish();$('rollback').disabled=!data.states[key]?.can_rollback;}
 }
 $('login-form').onsubmit=async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;try{await api('login',{password:$('password').value});$('password').value='';await load();}catch(error){notice(error.message,true);}finally{button.disabled=false;}};
-$('logout').onclick=async()=>{if(!canLeave())return;try{await api('logout',{});dirty=false;data=undefined;showLogin();}catch(error){notice(error.message,true);}};
+$('logout').onclick=async()=>{if(!maiPanel.canLeave()||!canLeave())return;try{await api('logout',{});dirty=false;data=undefined;showLogin();}catch(error){notice(error.message,true);}};
 $('refresh').onclick=async()=>{if(canLeave())try{await load();notice('已载入最新版本');}catch(error){notice(error.message,true);}};
 $('search').oninput=()=>{renderNav();renderStates();};
 $('template').oninput=edited;$('mode').onchange=edited;$('button-rows').oninput=edited;
@@ -142,5 +145,5 @@ $('save').onclick=()=>mutate('save');$('publish').onclick=()=>mutate('publish');
 $('restore').onclick=()=>{spec=copy(data.states[key].default);dirty=true;fillEditor();};
 $('qq-preview').onclick=async()=>{if(dirty){notice('请先保存这条草稿，再发到 QQ 预览',true);return;}$('qq-preview').disabled=true;try{const result=await api('qq-preview',{key,revision:data.revision});qqRequest=result.id;$('qq-note').textContent=result.note;$('qq-status').disabled=false;}catch(error){notice(error.message,true);}finally{$('qq-preview').disabled=false;}};
 $('qq-status').onclick=async()=>{if(!qqRequest)return;try{const result=await api('qq-preview/'+qqRequest);$('qq-note').textContent=result.note;}catch(error){notice(error.message,true);}};
-window.addEventListener('beforeunload',event=>{if(dirty || window.sourceEditor.dirty()){event.preventDefault();event.returnValue='';}});
+window.addEventListener('beforeunload',event=>{if(dirty || window.sourceEditor.dirty() || maiPanel.dirty()){event.preventDefault();event.returnValue='';}});
 (async()=>{try{await api('session');await load();}catch(error){showLogin();if(error.message!=='请先登录')notice(error.message,true);}})();

@@ -143,6 +143,8 @@
     ],
     "editors": [
       "tests/test_editor_composition.py",
+      "tests/test_mai_memory.py",
+      "tests/test_mai_persona.py",
       "tests/test_output_editor.py",
       "tests/test_source_editor.py"
     ],

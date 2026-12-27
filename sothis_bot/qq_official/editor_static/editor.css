@@ -8,9 +8,29 @@
 .top-links a{color:var(--green);font-weight:600;font-size:14px;text-decoration:none;padding:11px 8px}
 .top-links a:hover{text-decoration:underline}
 #mai-panel{max-width:900px;margin:auto;font-size:14px}
+#mai-panel .intro{margin-bottom:12px}
+#mai-nav{display:flex;gap:24px;margin:0 0 20px;padding:0;border-bottom:1px solid #cddbd2}
+#mai-nav a{padding:12px 4px;color:var(--muted);border-bottom:3px solid transparent;text-decoration:none;line-height:1.6;white-space:nowrap}
+#mai-nav a:is(:hover,[aria-current]){color:var(--green)}
+#mai-nav [aria-current]{border-color:var(--green);font-weight:650}
+#mai-nav a:focus-visible{outline-offset:-3px}
 #mai-panel .card{margin-bottom:20px}
+#mai-panel .section-heading{align-items:center}
+#mai-panel h2{margin:0}
+#mai-panel select{max-width:none;min-width:0}
+#mai-panel textarea{font-family:inherit;display:block}
+#mai-panel :is(input,button,select){min-height:44px}
+#mai-panel label{margin-top:16px}
+.mai-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
+.mai-actions{display:flex;align-items:center;gap:10px;margin-top:22px}
+.mai-actions span{margin-left:auto;font-size:12px;color:#8b6626}
+.mai-impression{margin-top:22px;background:#f4f7f2;border-radius:8px;padding:16px}
+.mai-impression h3{margin:0;font-size:14px}
+.mai-impression p{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#mai-memory-empty{margin:20px 0 0}
+#mai-memory-mode{font-size:12px}
+#mai-loading{margin:16px 0}
 #mai-add{display:grid;grid-template-columns:minmax(145px,1fr) minmax(145px,1.4fr) auto;align-items:end;gap:14px;margin-bottom:14px}
-#mai-panel :is(input,button){min-height:44px}
 #mai-code{font-variant-numeric:tabular-nums;letter-spacing:2px}
 #mai-error{color:#913e32;margin:14px 0}
 .mai-group{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:15px 0}
@@ -24,9 +44,18 @@
   .top-links .tag{display:none}
   .top-links{gap:4px}
   .top-links button{padding:9px 10px}
-  #mai-add,.mai-group{grid-template-columns:1fr;gap:8px}
+  #mai-add,.mai-group,.mai-pair{grid-template-columns:1fr;gap:0}
+  #mai-nav{gap:0}
+  #mai-nav a{flex:1;padding:11px 0;text-align:center}
+  #mai-panel :is(input,select,textarea){font-size:16px}
+  .mai-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mai-actions span{grid-column:1/-1;grid-row:1}
+  .mai-actions span:empty{display:none}
+  .mai-actions button{padding:10px 6px}
+  #mai-save-memory{grid-column:1/-1}
+  #mai-auto{font-size:13px;padding:8px}
+  .mai-impression{padding:12px}
   #mai-add button{margin-top:8px}
-  #mai-panel input{font-size:16px}
   .mai-group{gap:14px}
   .mai-buttons,.mai-summary{gap:8px}
 }

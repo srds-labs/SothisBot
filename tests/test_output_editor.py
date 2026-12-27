@@ -120,6 +120,50 @@ def test_mai_groups_reuse_login_hide_identity_and_reject_stale_changes(setup):
     assert client.get('/api/maimai').status_code == 401
 
 
+def test_mai_settings_require_editor_session_and_restrict_fields(setup, monkeypatch):
+    from sothis_bot.qq_official.mai_memory import MaiMemory, MemoryConflict
+    from sothis_bot.qq_official.mai_persona import MaiPersona, PersonaError
+
+    client, store, _ = setup
+    for anchor in ('maimai-persona', 'maimai-memory'):
+        assert f'href="#{anchor}"' in client.get('/').text
+    form = dict(revision='a'*64, nickname='小麦', name='群聊', create=False,
+                personality='随和', behavior_style='', reply_style='一两句')
+    entry = dict(group=1, member=2, revision='b'*64, manual='喜欢打牌')
+    for path, data, query in [('maimai/persona', form, ''), ('maimai/memory', entry, '?group=1&member=2')]:
+        assert client.get('/api/'+path+query).status_code == 401
+        assert post(client, path, data).status_code == 401
+    assert not (store.home / 'sothis-mai').exists()
+    login(client)
+    for path, data in [('maimai/persona', form), ('maimai/memory', entry)]:
+        assert client.post('/api/'+path, json=data).status_code == 403
+        invalid = post(client, path, dict(data, path='never-echo'))
+        assert invalid.status_code == 422 and 'never-echo' not in invalid.text
+    for key in ('private_chat_prompts', 'group_chat_prompt', 'selected_profile'):
+        assert post(client, 'maimai/persona', {**form, key: 'other'}).status_code == 422
+    assert post(client, 'maimai/memory', dict(entry, member=True)).status_code == 422
+    assert post(client, 'maimai/memory', dict(entry, manual='字'*2001)).status_code == 422
+    assert client.get('/api/maimai/memory?group=1').status_code == 503
+    assert client.get('/api/maimai/persona').status_code == 503
+    def save_persona(self, **body):
+        assert body == form
+        raise PersonaError('人设过期')
+    def save_memory(self, **body):
+        assert body == entry
+        raise MemoryConflict('群友记忆过期')
+    monkeypatch.setattr(MaiPersona, 'save', save_persona)
+    monkeypatch.setattr(MaiMemory, 'save', save_memory)
+    monkeypatch.setattr(MaiMemory, 'members', lambda self, group: {'members': [{'id': group+1}]})
+    monkeypatch.setattr(MaiMemory, 'get', lambda self, group, member: {'manual': str(group+member)})
+    assert post(client, 'maimai/persona', form).status_code == 409
+    assert post(client, 'maimai/memory', entry).status_code == 409
+    assert client.get('/api/maimai/memory?group=1').json() == {'members': [{'id': 2}]}
+    saved = client.get('/api/maimai/memory?group=1&member=2')
+    assert saved.json() == {'manual': '3'} and saved.headers['cache-control'] == 'no-store'
+    post(client, 'logout', {})
+    assert client.get('/api/maimai/memory?group=1').status_code == 401
+
+
 def test_draft_publish_rollback_and_stale_tab_are_separate(setup):
     client, store, _ = setup
     login(client)

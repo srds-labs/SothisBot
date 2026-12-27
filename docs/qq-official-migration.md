@@ -11,7 +11,9 @@
 - 先完成下节 1–3 的额度检查。在同一项目的 [API Keys](https://platform.openai.com/api-keys) 创建专用密钥，限制为 Responses API 写入。管理电脑双击 `scripts/maimai.cmd`，选 3，或单独运行 `python scripts/setup_qq_chat.py --maimai`。输入项目 ID，确认赠额可用后输入 `Y` 长期使用，最后在隐藏提示中粘贴密钥。仅试到 UTC 当天结束可输入 `1`，也可填具体日期。无法确认免费时直接回车退出。
 - 长期模式无需续期。保留每日预留和限额，两组本机额度不足时不再发起模型请求，到 UTC 零点按新一天的额度运行。平台赠额资格、共享设置、密钥有效期和组织其他用量无法从本机账本确认，条件变化时请及时在后台暂停所有群。
 - 旧配置保留原截止日。已有麦麦密钥时用菜单 4 或 `--renew` 切换长期或限时，`--disable` 撤下凭据。配置会重启官方 QQ，模型配置共用一份，后台群列表不变。未接线时仍能管理群，聊天内容不会送进麦麦。
-- 启动器选 2 会临时建立仅本机的 SSH 转发并使用麦麦的一次性登录，终端保持打开。可管理[身份与人格](https://docs.maibot.chat/manual/personality)和[人物画像](https://docs.maibot.chat/manual/webui/memory-management)。不要将原生 WebUI 暴露到公网，不给麦麦填写真实上游 Key，不要开启其他适配器或跨群共享。
+- [人设与表达](https://bot.xyk.one/#maimai-persona)和[群友记忆](https://bot.xyk.one/#maimai-memory)复用 Sothis 管理登录。前者编辑全局昵称及人设，选中方案后保存或启用才生效。原生后台和网页同时编辑时，请先复制未保存的内容，再重新载入。写入使用麦麦已有的 TOML 编辑器，原子替换配置，保留上一版人设相关字段到 `~/sothis-mai/persona.previous.json`，由麦麦热加载。
+- 群友列表只显示已添加群里麦麦记录过的成员，使用麦麦记录的称呼或群友代号。暂停的群仍可查看，移除后不再展示。自动印象来自该成员最新的画像快照，刚加入时可能为空。手动记忆优先，恢复自动只清除该成员的手动覆盖。页面不展示聊天记录，不请求模型生成新画像。麦麦升级时需核对 1.5 的 `person_info`、`mai_messages`、`person_profile_snapshots` 和 `person_profile_overrides` 结构及读取方式。
+- 高级设置仍可在启动器选 2，临时建立仅本机的 SSH 转发并使用麦麦的一次性登录，终端保持打开。可管理[身份与人格](https://docs.maibot.chat/manual/personality)和[人物画像](https://docs.maibot.chat/manual/webui/memory-management)。不要将原生 WebUI 暴露到公网，不给麦麦填写真实上游 Key，不要开启其他适配器或跨群共享。
 - 麦麦用 GPT-6.1 Sol 规划和生成，预留不足可在请求前切换 GPT-5.4 mini。提炼群友记忆使用 mini。多次模型调用分别预留、计数和估价，失败不退还不明用量。未配置付费向量、图片、音频、联网工具。账本无法感知组织中其它 API 客户的消耗。
 - 麦麦 1.5.0 的「分析」约每 15 分钟更新。需要核对刚才的请求时，在「模型配置」查看对应任务最近 24 小时的请求数。规划、回复生成、记忆处理和 QQ 送达是不同步骤。
 - 麦麦的 `reply` 工具可省略 `msg_id`。Sothis 插件只对当前会话中本次规划确实包含的 @ 补上原消息编号，55 秒后失效。明确的其他目标、普通群聊和等待决策不会被改写。Sothis 仍需匹配正在等待的群与消息编号才会回复。

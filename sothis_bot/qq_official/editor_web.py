@@ -8,12 +8,14 @@ import uuid
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from sothis_bot.services.mycard_archive.admin_auth import AdminAuth, LoginLimited, LoginRejected, SESSION_SECONDS
+from .mai_memory import MaiMemory, MemoryConflict
+from .mai_persona import MaiPersona, PersonaError
 from .mai_scope import MaiScope, ScopeError
 from .output_templates import Store, SCHEMA, default, draft, present, validate
 
@@ -63,6 +65,25 @@ class ChangeMaiGroup(BaseModel):
     label: str = Field(default='', max_length=32)
 
 
+class ChangePersona(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
+    name: str = Field(min_length=1, max_length=32)
+    create: bool
+    nickname: str = Field(min_length=1, max_length=32)
+    personality: str = Field(min_length=1, max_length=4000)
+    behavior_style: str = Field(max_length=4000)
+    reply_style: str = Field(min_length=1, max_length=4000)
+
+
+class ChangeMemory(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    group: int = Field(gt=0, le=2**53-1)
+    member: int = Field(gt=0, le=2**53-1)
+    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
+    manual: str = Field(max_length=2000)
+
+
 class SourceRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     operation: str
@@ -76,6 +97,8 @@ class SourceRequest(BaseModel):
 def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_store=None):
     store = store or Store()
     mai_scope = MaiScope(store.home)
+    persona = MaiPersona(store.home / 'sothis-mai')
+    memory = MaiMemory(store.home)
     from .source_editor import SourceStore, check
     source_store = source_store or SourceStore(store.home)
     if auth is None:
@@ -196,6 +219,34 @@ def create_app(*, store=None, auth=None, origin='https://bot.xyk.one', source_st
         except (OSError, sqlite3.Error):
             raise HTTPException(503, '麦麦群设置暂不可用，请刷新后重试') from None
         return await mai_listing()
+
+    async def mai_admin(request, action, **kwargs):
+        await require(request)
+        try:
+            return await asyncio.to_thread(action, **kwargs)
+        except (PersonaError, MemoryConflict) as error:
+            raise HTTPException(409, str(error)) from None
+        except (OSError, sqlite3.Error, UnicodeError):
+            raise HTTPException(503, '麦麦设置暂不可用，请稍后再试') from None
+
+    @app.get('/api/maimai/persona')
+    async def mai_persona(request: Request):
+        return await mai_admin(request, persona.get)
+
+    @app.post('/api/maimai/persona')
+    async def mai_save_persona(body: ChangePersona, request: Request):
+        return await mai_admin(request, persona.save, **body.model_dump())
+
+    @app.get('/api/maimai/memory')
+    async def mai_memory(request: Request, group: int = Query(gt=0, le=2**53-1),
+                         member: int | None = Query(None, gt=0, le=2**53-1)):
+        if member is None:
+            return await mai_admin(request, memory.members, group=group)
+        return await mai_admin(request, memory.get, group=group, member=member)
+
+    @app.post('/api/maimai/memory')
+    async def mai_save_memory(body: ChangeMemory, request: Request):
+        return await mai_admin(request, memory.save, **body.model_dump())
 
     @app.post('/api/source')
     async def source(body: SourceRequest, request: Request):

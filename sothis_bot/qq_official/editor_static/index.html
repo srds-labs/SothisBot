@@ -2,14 +2,22 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sothis Bot · 功能与文案</title><link rel="stylesheet" href="/assets/editor.css"><script src="/assets/source.js" defer></script><script src="/assets/maimai.js" defer></script><script src="/assets/editor.js" defer></script></head>
 <body>
-<header><a class="brand" href="/">Sothis <span>功能与文案</span></a><div class="top-links"><span class="tag">QQ 官方机器人</span><a id="mai-link" href="#maimai">麦麦测试群</a><a id="editor-link" href="#templates" hidden>功能与文案</a><button id="logout" hidden>退出登录</button></div></header>
+<header><a class="brand" href="/">Sothis <span id="brand-section">功能与文案</span></a><div class="top-links"><span class="tag">QQ 官方机器人</span><a id="mai-link" href="#maimai">麦麦管理</a><a id="editor-link" href="#templates" hidden>功能与文案</a><button id="logout" hidden>退出登录</button></div></header>
 <main>
 <section id="login" class="login card"><p class="eyebrow">SOTHIS CONSOLE · SRDS LABS</p><h1 id="login-title">把每一句话，改成你的表达。</h1><p class="muted" id="login-note">按功能查看迁移进度，编辑机器人在不同场景下的回复。</p><form id="login-form"><label for="password">MyCard 管理密码</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024"><button class="primary" type="submit" id="login-submit">登录文案后台</button></form><p class="small muted">沿用 MyCard 后台密码，登录会话独立。</p></section>
 <section id="mai-panel" hidden>
   <div class="intro">
-    <div><p class="eyebrow">SOTHIS · MAIBOT</p><h1>麦麦测试群</h1></div>
+    <div><p class="eyebrow">SOTHIS · MAIBOT</p><h1>麦麦管理</h1></div>
     <button id="mai-refresh" type="button">刷新状态</button>
   </div>
+  <nav id="mai-nav" aria-label="麦麦管理">
+    <a href="#maimai">测试群</a>
+    <a href="#maimai-persona">人设与表达</a>
+    <a href="#maimai-memory">群友记忆</a>
+  </nav>
+  <p id="mai-error" role="alert" hidden></p>
+  <p id="mai-loading" role="status" class="muted" hidden>正在载入…</p>
+  <div id="mai-groups" hidden>
   <section class="card">
     <h2>添加群</h2>
     <p>用 Sothis 管理员账号在目标群发 <strong>群码</strong>，10 分钟内填入收到的数字。群里只允许接收 @ 消息时，发 <strong>@Sothis 群码</strong>。</p>
@@ -20,10 +28,62 @@
     </form>
     <p class="small muted">启用后，麦麦可参考本群聊天、保存群友记忆，并将相关内容提交给模型服务。请先确认群友已知情并同意。</p>
   </section>
-  <p id="mai-error" role="alert" hidden></p>
   <section class="card">
     <h2>已添加的群</h2>
     <div id="mai-list"></div>
+  </section>
+  </div>
+  <form id="mai-persona" class="card" autocomplete="off" hidden>
+    <div class="section-heading">
+      <h2>人设与表达</h2>
+      <span class="small muted">所有测试群共用</span>
+    </div>
+    <div class="mai-pair">
+      <div><label for="mai-profile">人设方案</label><select id="mai-profile"></select></div>
+      <div><label for="mai-nickname">麦麦的昵称</label><input id="mai-nickname" maxlength="32" required></div>
+    </div>
+    <label for="mai-personality">人格设定</label>
+    <textarea id="mai-personality" rows="4" maxlength="4000" placeholder="她性格怎么样？平时对什么最感兴趣？" required></textarea>
+    <label for="mai-behavior">行为风格</label>
+    <textarea id="mai-behavior" rows="4" maxlength="4000" placeholder="什么时候接话？朋友在吐槽时，她会怎么做？"></textarea>
+    <label for="mai-expression">表达风格</label>
+    <textarea id="mai-expression" rows="4" maxlength="4000" placeholder="她平时怎么说话？可以写一两句你喜欢的例子。" required></textarea>
+    <div id="mai-new-profile" hidden>
+      <label for="mai-profile-name">新方案名称</label>
+      <input id="mai-profile-name" maxlength="32" disabled required>
+    </div>
+    <footer class="mai-actions">
+      <button id="mai-copy" type="button">另存为新方案</button>
+      <span id="mai-persona-state" role="status"></span>
+      <button id="mai-save-persona" class="primary" type="submit">保存修改</button>
+    </footer>
+  </form>
+  <section id="mai-memory" class="card" hidden>
+    <div class="section-heading">
+      <h2>群友记忆</h2>
+      <span id="mai-memory-mode" class="tag" hidden></span>
+    </div>
+    <div class="mai-pair">
+      <div><label for="mai-group">测试群</label><select id="mai-group"></select></div>
+      <div><label for="mai-member">群友</label><select id="mai-member"></select></div>
+    </div>
+    <p id="mai-memory-empty" class="muted" hidden></p>
+    <form id="mai-memory-form" autocomplete="off" hidden>
+      <div class="mai-impression">
+        <div class="section-heading">
+          <h3>自动印象</h3>
+          <button id="mai-auto" type="button" hidden>恢复自动印象</button>
+        </div>
+        <p id="mai-automatic"></p>
+      </div>
+      <label for="mai-manual">手动记忆</label>
+      <textarea id="mai-manual" rows="6" maxlength="2000" placeholder="写下希望麦麦记住的称呼、习惯或喜好。" aria-describedby="mai-memory-note"></textarea>
+      <p id="mai-memory-note" class="small muted">麦麦优先使用手动记忆，聊天时最多参考前 900 个字。</p>
+      <footer class="mai-actions">
+        <span id="mai-memory-state" role="status"></span>
+        <button id="mai-save-memory" class="primary" type="submit">保存记忆</button>
+      </footer>
+    </form>
   </section>
 </section>
 <div id="workspace" hidden>
