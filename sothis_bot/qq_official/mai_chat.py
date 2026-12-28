@@ -71,7 +71,7 @@ class MaiChat:
             return 'unconfigured'
         if not _verified(self.service.valid_until):
             return 'expired'
-        if not self._listening or self.gateway.backoff > time.monotonic():
+        if not self._listening:
             return 'unavailable'
         return 'ready'
 

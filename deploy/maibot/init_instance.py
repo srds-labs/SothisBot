@@ -93,11 +93,12 @@ def configure_models(config, model_token):
         for name in ('sothis', 'sothis-mini')
     ]
     config['web'] = dict(services={})
+    # 仅绑定模型路由，保留原生任务各自的输出长度。上下文压缩与规划共用 planner。
     for name, task in config['model_task_config'].items():
         if name in ('planner', 'replyer'):
-            task.update(model_list=['sothis'], max_tokens=1200)
+            task['model_list'] = ['sothis']
         elif name in ('utils', 'memory', 'learner', 'fast_model'):
-            task.update(model_list=['sothis-mini'], max_tokens=1200)
+            task['model_list'] = ['sothis-mini']
         else:
             task['model_list'] = []
 

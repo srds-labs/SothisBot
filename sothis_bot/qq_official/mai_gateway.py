@@ -1,5 +1,6 @@
 """仅供本机麦麦使用的文本 Responses 网关，和原 QQ 聊天共用预留账本。"""
 import asyncio
+import hashlib
 import hmac
 import json
 import time
@@ -8,6 +9,7 @@ from aiohttp import web
 
 from .chat import SOL, MINI, _verified
 from .chat_openai import ChatError
+from .preview import report
 
 # 麦麦用函数选择「回答哪条消息」和「是否结束」。绝不转发原生收费工具。
 _FUNCTIONS = {'reply', 'wait', 'query_memory', 'query_person_profile', 'read_tool_result'}
@@ -67,8 +69,9 @@ def prepare(data):
     if (data.get('stream', False) is not False or data.get('store', False) is not False
             or data.get('model') not in ('sothis', 'sothis-mini')):
         raise ValueError
-    limit = data.get('max_output_tokens', 1200)
-    if type(limit) is not int or not 16 <= limit <= 1200:
+    # 原样使用麦麦任务的输出预算。旧请求未传值时沿用 MaiBot 1.5 TaskConfig 的默认值。
+    limit = data.get('max_output_tokens', 4096)
+    if type(limit) is not int or limit < 16:
         raise ValueError
     body = dict(input=_text_input(data['input']), max_output_tokens=limit,
                 service_tier='default', store=False, background=False, stream=False)
@@ -103,8 +106,7 @@ class MaiGateway:
         self._auth = ('Bearer ' + token).encode()
         self.service, self.scope = service, scope
         self._runner = None
-        self._slots = asyncio.Semaphore(3)
-        self.backoff = 0
+        self._failed: dict[bytes, float] = {}
 
     async def start(self):
         app = web.Application(client_max_size=160_000)
@@ -122,21 +124,26 @@ class MaiGateway:
             raise web.HTTPUnauthorized()
         if request.headers.get('Content-Encoding') or request.content_type != 'application/json':
             raise web.HTTPBadRequest()
-        if self._slots.locked() or self.backoff > time.monotonic():
-            raise web.HTTPTooManyRequests()
         try:
             data = await request.json()
             body, bound = prepare(data)
+            alias = data['model']
+            fingerprint = hashlib.sha256(json.dumps([alias, body], sort_keys=True).encode()).digest()
         except (ValueError, AttributeError, TypeError, KeyError, RecursionError):
             raise web.HTTPBadRequest() from None
+        # 压缩与实时规划使用相同的模型。只阻止失败原请求立即重投，不保存聊天正文。
+        now = time.monotonic()
+        self._failed = {key: expiry for key, expiry in self._failed.items() if expiry > now}
+        if fingerprint in self._failed:
+            report('mai_duplicate_failure')
+            raise web.HTTPTooManyRequests()
         try:
-            async with self._slots:
-                return web.json_response(await self._forward(data['model'], body, bound))
+            return web.json_response(await self._forward(alias, body, bound))
         except web.HTTPException:
             raise
-        except Exception:
-            # 不确定是否扣费的请求不释放预留，阻断上游立即重发。
-            self.backoff = time.monotonic() + 60
+        except Exception as exc:
+            self._failed[fingerprint] = time.monotonic() + 60
+            report('mai_output_limit' if isinstance(exc, _OutputLimit) else 'mai_gateway_failed')
             raise web.HTTPBadGateway() from None
 
     async def _forward(self, alias, body, bound):
@@ -152,6 +159,7 @@ class MaiGateway:
             if reservation is not None:
                 break
         else:
+            report('mai_budget_unavailable')
             raise web.HTTPTooManyRequests()
         if not _verified(service.valid_until) or active != await asyncio.to_thread(self.scope.active):
             raise web.HTTPServiceUnavailable()
@@ -163,6 +171,9 @@ class MaiGateway:
         if (inputs <= 0 or not 0 < outputs <= limit or usage.get('total_tokens', inputs + outputs) != inputs + outputs):
             raise ChatError
         await asyncio.to_thread(service.budget.settle, reservation, inputs, outputs, cached)
+        if (result.get('status') == 'incomplete'
+                and (result.get('incomplete_details') or {}).get('reason') == 'max_output_tokens'):
+            raise _OutputLimit
         if result.get('status') != 'completed' or result.get('error') or inputs > bound:
             raise ChatError
         offered = {tool['name'] for tool in body.get('tools', [])}
@@ -172,3 +183,7 @@ class MaiGateway:
             if item['type'] not in ('message', 'reasoning', 'function_call'):
                 raise ChatError
         return result
+
+
+class _OutputLimit(ChatError):
+    """上游明确报告输出截断，已按实际使用量结算。"""

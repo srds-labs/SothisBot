@@ -114,7 +114,7 @@ def test_reject_unknown_models_media_oversized_context_and_paid_tools(tmp_path, 
         async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
             for patch in (
                 {'model': 'gpt-6-astra'}, {'stream': True}, {'store': True}, {'max_output_tokens': True},
-                {'max_output_tokens': 15}, {'max_output_tokens': 1201}, {'input': []}, {'input': [None]},
+                {'max_output_tokens': 15}, {'max_output_tokens': 1201.5}, {'input': []}, {'input': [None]},
                 {'input': [{'role': 'tool', 'content': 'text'}]},
                 {'input': [{'role': 'user', 'content': [{'type': 'input_image', 'image_url': 'synthetic'}]}]},
                 {'input': [{'role': 'user', 'content': 'x' * 100_000}]},
@@ -125,6 +125,75 @@ def test_reject_unknown_models_media_oversized_context_and_paid_tools(tmp_path, 
                 response = await local.post(PATH, json=ASK | patch)
                 assert response.status_code == 400
             assert not sent and not instance.service.budget.path.exists()
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize('limit', [1201, 8192, 16384])
+def test_task_output_limit_reaches_reservation_and_upstream(tmp_path, monkeypatch, limit):
+    async def check():
+        payload = dict(ASK, max_output_tokens=limit)
+        _, bound = mai.prepare(payload)
+        result = dict(SUCCESS, usage={'input_tokens': 100, 'output_tokens': 1201})
+        async with gateway(tmp_path, monkeypatch, large=bound+limit-1, result=result) as (local, instance, sent):
+            assert (await local.post(PATH, json=payload)).status_code == 200
+            request, = sent
+            assert json.loads(request.content)['max_output_tokens'] == limit
+            row, = calls(instance.service.budget)
+            assert row[:5] == (mai.MINI, 'small', bound + limit, 100, 1201)
+    asyncio.run(check())
+
+
+def test_incomplete_summary_does_not_pause_chat_or_learning(tmp_path, monkeypatch, capsys):
+    from test_qq_chat_mai import make
+
+    async def check():
+        chat, _, _ = make(tmp_path)
+        result = dict(SUCCESS, status='incomplete', incomplete_details={'reason': 'max_output_tokens'},
+                      usage={'input_tokens': 100, 'output_tokens': 1200})
+        summary = dict(ASK, max_output_tokens=1200)
+        async with gateway(tmp_path, monkeypatch, result=result) as (local, instance, sent):
+            chat.gateway = instance
+            assert (await local.post(PATH, json=summary)).status_code == 502
+            result.update(SUCCESS)
+            assert chat._status() == 'ready'
+            new_turn = dict(summary, input=[{'role': 'user', 'content': '下一轮普通群聊'}])
+            assert (await local.post(PATH, json=new_turn)).status_code == 200
+            assert (await local.post(PATH, json=dict(summary, model='sothis-mini'))).status_code == 200
+            assert (await local.post(PATH, json=summary)).status_code == 429
+            assert len(sent) == 3
+            assert [r[4] for r in calls(instance.service.budget)] == [1200, 40, 40]
+            log = capsys.readouterr().out
+            assert 'mai_output_limit' in log and 'mai_duplicate_failure' in log
+            assert ASK['input'][0]['content'] not in log
+    asyncio.run(check())
+
+
+def test_three_busy_background_requests_do_not_block_chat(tmp_path, monkeypatch):
+    async def check():
+        async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
+            original = instance.service.client._post
+            started = asyncio.Queue()
+            release = asyncio.Event()
+
+            async def hold_background(body):
+                if body['model'] == mai.MINI:
+                    started.put_nowait(True)
+                    await release.wait()
+                return await original(body)
+
+            monkeypatch.setattr(instance.service.client, '_post', hold_background)
+            pending = [asyncio.create_task(local.post(PATH, json=dict(ASK, model='sothis-mini',
+                        input=[{'role': 'user', 'content': f'学习任务{i}'}]))) for i in range(3)]
+            try:
+                async with asyncio.timeout(4):
+                    for _ in pending:
+                        await started.get()
+                    assert (await local.post(PATH, json=ASK)).status_code == 200
+            finally:
+                release.set()
+                finished = await asyncio.gather(*pending)
+            assert all(r.status_code == 200 for r in finished)
+            assert len(sent) == len(calls(instance.service.budget)) == 4
     asyncio.run(check())
 
 
