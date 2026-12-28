@@ -95,6 +95,25 @@ def test_passive_context_and_two_independent_groups(monkeypatch):
     asyncio.run(check())
 
 
+def test_mai_replies_drop_blank_lines_but_keep_single_breaks(monkeypatch):
+    async def check():
+        async with connected(monkeypatch) as (wire, ws, incoming, _):
+            direct = asyncio.create_task(wire.submit(GROUP, USER, EVENT, '原文\n\n第二段', mention=True))
+            sent = await incoming.get()
+            assert sent['message_segment']['data'][-1]['data'] == '原文\n\n第二段'
+            await ws.send_json(reply(GROUP, EVENT, '第一句\n\n第二句\n  第三句'))
+            assert await direct == '第一句\n第二句\n  第三句'
+
+            replies = asyncio.Queue()
+            await wire.submit(GROUP, USER, SECOND, '普通发言', mention=False, on_reply=replies.put)
+            await incoming.get()
+            message = reply(GROUP, SECOND, '接一句\r\n')
+            message['message_segment']['data'].append({'type': 'text', 'data': ' \t　\r\n\r\n再补一句'})
+            await ws.send_json(message)
+            assert await replies.get() == '接一句\n再补一句'
+    asyncio.run(check())
+
+
 def test_ordinary_reply_is_exact_once_and_does_not_block_direct_answers(monkeypatch):
     async def check():
         sent = asyncio.Queue()

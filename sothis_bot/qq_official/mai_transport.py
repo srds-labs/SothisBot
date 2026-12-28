@@ -142,7 +142,9 @@ class MaiTransport:
                 if part['type'] != 'text' or not isinstance(part['data'], str):
                     return
                 parts.append(part['data'])
-            text = ''.join(parts).strip()
+            # 麦麦有时用空行分段，QQ 气泡里只保留正常换行。
+            lines = ''.join(parts).strip().splitlines()
+            text = '\n'.join(line for line in lines if line.strip())
             if not text:
                 return
             if future is not None:
