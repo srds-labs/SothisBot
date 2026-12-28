@@ -1,6 +1,8 @@
 """QQ 群引用关系。只保留定位发言人的字段，引用正文不进入指令或称呼学习。"""
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 import time
 
 REPLY_LIFETIME = 3600
@@ -50,6 +52,7 @@ class Dialog:
     reply_to_me: bool = False
     username: str = field(default='', repr=False)
     target: str = field(default='', repr=False)
+    lookup: Callable[[], Awaitable] | None = field(default=None, repr=False, compare=False)
 
 
 class ReplyIndex:
@@ -89,4 +92,9 @@ class ReplyIndex:
             m = mentions[0]
             member = m.member_openid if len(mentions) == 1 and m.scope == 'single' and not m.bot and not m.is_you else ''
             target = member if not target or member == target else ''
-        return Dialog(direct, event.author.username or '', '' if direct else target)
+        # 只把查询绑定到本次发言人。实际请求留到麦麦核对群授权、确认缺名后。
+        get_member = getattr(bot, 'get_group_member', None)
+        lookup = None
+        if get_member and not event.author.bot:
+            lookup = partial(get_member, group_openid=event.group_openid, member_openid=event.get_user_id())
+        return Dialog(direct, event.author.username or '', '' if direct else target, lookup)

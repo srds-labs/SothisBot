@@ -155,6 +155,28 @@ def test_mai_replies_within_hour_in_order_without_clipping_or_replaying(tmp_path
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('kind', ['group', 'group_at'])
+def test_mai_sends_natural_lines_with_separate_receipts_and_packs_overflow(tmp_path, kind):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.side_effect = [
+            dict(id=f'm{i}', ext_info={'ref_idx': f'r{i}'}) for i in range(5)]
+        mai.transport.submit.return_value = None
+        await handle(client, event(kind, id='natural', text='怎么样'))
+        reply = mai.transport.submit.await_args.kwargs['on_reply']
+        await reply('好啊，等一下。马上来\nA&B\n三\n四\n五\n六')
+        calls = [c.kwargs for c in client.send_to_group.await_args_list]
+        assert [(c['msg_id'], c['msg_seq']) for c in calls] == [('natural', i) for i in range(1, 6)]
+        assert [c['message'].extract_plain_text() for c in calls] == [
+            '好啊，等一下。马上来', 'A&B', '三', '四', '五\n六']
+        for i in (0, 4):
+            await sdk_handle(handle, client, quoted_message('真的？', index=f'r{i}', id=f'quote{i}'))
+            assert mai.transport.submit.await_args.kwargs['mention']
+    asyncio.run(run())
+
+
 def test_mai_does_not_repeat_partial_or_unconfirmed_delivery(tmp_path):
     async def run():
         mai, handle, client = make(tmp_path)
@@ -307,6 +329,27 @@ def test_qq_self_introduction_and_group_address_do_not_grant_ownership(tmp_path)
         assert all(c.kwargs.get('nickname') is None for c in notes)
         await handle(client, event('group_at', text='我是谁', id='owner'))
         assert mai.transport.submit.await_args.kwargs['nickname'] == '小林'
+    asyncio.run(run())
+
+
+def test_qq_display_names_keep_symbols_and_recover_missing_names(tmp_path):
+    from types import SimpleNamespace
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.get_group_member = AsyncMock(return_value=SimpleNamespace(
+            member_openid='guest', bot=False, username='月 亮🌙'))
+        await handle(client, event('group', group='other', user='guest', text='嗨', id='outside'))
+        client.get_group_member.assert_not_awaited()
+        for i, name in enumerate((None, None, '星野☆小雨', '群友123456')):
+            msg = event('group', user='guest', text='嗨', id=f'post{i}')
+            msg.author.username = name
+            await handle(client, msg)
+        assert [c.kwargs['display_name'] for c in mai.transport.submit.await_args_list] == [
+            '月 亮🌙', '月 亮🌙', '星野☆小雨', '星野☆小雨']
+        client.get_group_member.assert_awaited_once_with(group_openid='g', member_openid='guest')
+        assert all(c.kwargs['nickname'] is None for c in mai.transport.submit.await_args_list)
     asyncio.run(run())
 
 

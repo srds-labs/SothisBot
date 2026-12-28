@@ -163,7 +163,12 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             # SDK 逐段解码，不能从 &amp; 中间切开。
             if len(text) > size and (amp := text.rfind('&', size - 4, size)) >= 0:
                 size = amp
-            payload, text = text[:size], text[size:]
+            # 按麦麦主动写的换行分气泡。给后文留足空间，避免短行耗尽次数后还要发“继续”。
+            line = text.find('\n', 0, size + 1)
+            if remaining and 0 < line and len(text) - line - 1 <= remaining * TEXT_CHARS:
+                payload, text = text[:line], text[line + 1:]
+            else:
+                payload, text = text[:size], text[size:].lstrip('\n')
             receipt = await bot.send(event, payload + hint if more else payload)
             sent = receipt.get('id') if isinstance(receipt, dict) else getattr(receipt, 'id', None)
             if not sent:

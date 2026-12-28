@@ -2,6 +2,9 @@
 import asyncio
 import json
 import os
+import sqlite3
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -10,6 +13,63 @@ from sothis_bot.qq_official import mai_names
 
 A, B, C, D = (letter * 64 for letter in 'abcd')
 PATH = '.local/share/sothis-qq/maimai-names.json'
+
+
+def test_only_exact_placeholders_in_the_same_group_are_repaired(tmp_path):
+    path = tmp_path / 'sothis-mai/instance/data/MaiBot.db'
+    path.parent.mkdir(parents=True)
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE individuals(individual_id TEXT PRIMARY KEY, display_name TEXT);
+        CREATE TABLE person_info(id INTEGER PRIMARY KEY, platform TEXT, user_id TEXT, individual_id TEXT,
+                                 person_name TEXT, user_nickname TEXT);
+        CREATE TABLE mai_messages(platform TEXT, account_id TEXT, group_id TEXT, user_id TEXT);
+    """)
+    for i, user in enumerate((A, B, C, D)):
+        old = '群友' + user[:6]
+        db.execute('INSERT INTO individuals VALUES (?,?)', (user, '手动设置' if user == B else old))
+        db.execute('INSERT INTO person_info VALUES (?, "sothis", ?, ?, ?, ?)', (i, user, user, old, old))
+        db.execute('INSERT INTO mai_messages VALUES ("sothis","sothis",?,?)', (D if user == C else A, user))
+    db.execute('INSERT INTO person_info VALUES (9,"other","other",?,"合并","合并")', (D,))
+    db.commit()
+    names = mai_names.MaiNames(tmp_path, [])
+    for u in (A, B, C, D):
+        names.sync_profile(A, u, '新昵称')
+    names.sync_profile(A, A, '后来改名')
+    assert db.execute('SELECT display_name FROM individuals ORDER BY individual_id').fetchall() == [
+        ('新昵称',), ('手动设置',), ('群友cccccc',), ('群友dddddd',)]
+    assert db.execute('SELECT person_name,user_nickname FROM person_info ORDER BY id').fetchall()[:2] == [
+        ('新昵称', '新昵称'), ('群友bbbbbb', '群友bbbbbb')]
+    assert db.execute('SELECT count(*) FROM mai_messages').fetchone()[0] == 4
+    db.close()
+
+
+def test_lookup_fails_closed_for_wrong_member_bot_or_error(tmp_path):
+    async def run():
+        names = mai_names.MaiNames(tmp_path, ['小林'])
+        lookup = AsyncMock(side_effect=[SimpleNamespace(member_openid='other', bot=False, username='小王'),
+                                       SimpleNamespace(member_openid='u', bot=True, username='小王'),
+                                       TimeoutError(), SimpleNamespace(member_openid='u', bot=False, username='小林')])
+        for u in (A, B, C, D, C):
+            assert await names.resolve(u, '你好', member='u', lookup=lookup) is None
+        assert lookup.await_count == 4
+    asyncio.run(run())
+
+
+def test_previous_qq_card_survives_restart_only_for_the_same_group(tmp_path):
+    path = tmp_path / 'sothis-mai/instance/data/MaiBot.db'
+    path.parent.mkdir(parents=True)
+    db = sqlite3.connect(path)
+    db.execute('CREATE TABLE mai_messages(id INTEGER PRIMARY KEY, platform, account_id, group_id, user_id, '
+               'user_cardname, user_nickname)')
+    for group, name in ((B, '小 明🌟'), (C, '另一个群'), (B, None)):
+        db.execute('INSERT INTO mai_messages VALUES (NULL,"sothis","sothis",?,?,?,?)', (group, A, name, name))
+    db.commit()
+    db.close()
+    lookup = AsyncMock()
+    names = mai_names.MaiNames(tmp_path, [])
+    assert asyncio.run(names.resolve(A, '在吗', group=B, member='u', lookup=lookup)) == '小 明🌟'
+    lookup.assert_not_awaited()
 
 
 @pytest.mark.parametrize('message', ['以后叫我小明', '叫我 小明 就行。', '我叫小明！',

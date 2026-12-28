@@ -139,10 +139,17 @@ class MaiChat:
             if dialog.target and dialog.target not in self._names:
                 target = _digest('member', replace(request.actor, opaque_id=dialog.target).key)
             if not nickname or target:
-                display = await self._members.resolve(user, text, username=dialog.username, target=target)
+                display = await self._members.resolve(
+                    user, text, username=dialog.username, target=target,
+                    lookup=dialog.lookup if not nickname else None, member=request.actor.opaque_id, group=group,
+                )
         if (await self.epoch(request) != epoch or self._status() != 'ready'
                 or connection != self.transport.connection_epoch):
             return None
+        if display and not nickname:
+            await self._members.fill_missing(group, user, display)
+            if connection != self.transport.connection_epoch or await self.epoch(request) != epoch:
+                return None
         callback = partial(on_reply, epoch=epoch) if on_reply is not None and not robot else None
         return await self.transport.submit(group, user, event, text, mention=mention, nickname=nickname,
                                            display_name=display if not nickname else None, on_reply=callback)
