@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from deploy.maibot.configure_memory import configure_memory
 from sothis_bot.qq_official.mai_native_config import is_config, protect_request, protect_response
 
 
@@ -136,3 +137,67 @@ def test_compat_raw_and_redaction_failures():
     assert protect_request(BASE + '/bot', b'', method='GET') == b''
     assert protect_response(BASE + '/schema/bot', b'{}') == b'{}'
     assert protect_request(BASE + '/prompts/zh-CN/reply', b'{}', method='PUT') == b'{}'
+
+
+@pytest.mark.parametrize('shared', [False, True])
+def test_mai_local_embedding_keeps_text_models_and_user_settings(shared, capsys):
+    key = 'synthetic-local'
+    provider = dict(name='local', api_key=key, client_type='openai_responses',
+                    base_url='http://127.0.0.1:18812/v1', default_headers={'x-test': 'text-only'})
+    text_model = dict(name='sothis', api_provider='local', model_type='llm')
+    catalog = dict(api_providers=[provider.copy()], models=[text_model.copy()])
+    tasks = dict(planner={'model_list': ['sothis']}, embedding={'model_list': [], 'timeout': 30})
+    model = dict(model_task_config=tasks)
+    if not shared:
+        model.update(catalog)
+    memory = dict(embedding={'dimension': 1024, 'paragraph_vector_backfill': {'batch_size': 32}},
+                  retrieval={'sparse': {'enabled': True}}, global_memory_sharing_enabled=False)
+    bot = dict(a_memorix=memory, chat={'max_context_size': 30})
+    for port in (18813, 18813, 19813):
+        configure_memory(bot, model, catalog=catalog if shared else None, port=port)
+        assert catalog['api_providers'] == [provider, dict(
+            name='sothis-embedding', api_key=key, client_type='openai', base_url=f'http://127.0.0.1:{port}/v1')]
+        assert catalog['models'] == [text_model, dict(
+            name='bge-small-zh-v1.5', model_identifier='bge-small-zh-v1.5',
+            model_type='embedding', api_provider='sothis-embedding')]
+    if shared:
+        assert set(model) == {'model_task_config'}
+    assert tasks == dict(planner={'model_list': ['sothis']}, embedding={
+        'model_list': ['bge-small-zh-v1.5'], 'timeout': 30})
+    assert bot['chat'] == {'max_context_size': 30}
+    assert memory['global_memory_sharing_enabled'] is False
+    assert memory['embedding'] == dict(model_name='bge-small-zh-v1.5', dimension=512,
+                                       dimension_request_mode='never',
+                                       paragraph_vector_backfill={'enabled': True, 'batch_size': 32})
+    assert memory['retrieval'] == dict(sparse={'enabled': True}, relation_vectorization={
+        'enabled': True, 'backfill_enabled': True, 'write_on_import': True})
+    assert capsys.readouterr() == ('', '')
+
+
+def test_mai_local_embedding_rejects_missing_gateway_and_name_conflicts():
+    model = dict(api_providers=[], models=[], model_task_config={})
+    bot = {'a_memorix': {}}
+    with pytest.raises(ValueError):
+        configure_memory(bot, model)
+    model['api_providers'].append(dict(name='local', api_key='synthetic-local'))
+    model['models'].append(dict(name='bge-small-zh-v1.5', model_type='llm', api_provider='other'))
+    before = encode(model)
+    with pytest.raises(ValueError):
+        configure_memory(bot, model)
+    assert encode(model) == before
+    assert bot == {'a_memorix': {}}
+
+
+def test_local_embeddings_use_text_only_and_report_the_whole_batch():
+    from deploy.maibot.embedding_server import MODEL, embeddings
+
+    encode_text = lambda text: ([len(text)], len(text))
+    for invalid in ([], '', ['合法文本', {}], [123]):
+        with pytest.raises(ValueError):
+            embeddings(dict(model=MODEL, input=invalid), encode_text)
+    for patch in (dict(model='sothis'), dict(encoding_format='base64'), dict(dimensions=1024)):
+        with pytest.raises(ValueError):
+            embeddings(dict(model=MODEL, input='合成内容') | patch, encode_text)
+    output = embeddings(dict(model=MODEL, input=['第一条', '第二条记忆']), encode_text)
+    assert output['usage'] == dict(total_tokens=8, prompt_tokens=8)
+    assert [(v['index'], v['embedding']) for v in output['data']] == [(0, [3]), (1, [5])]

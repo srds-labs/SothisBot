@@ -113,10 +113,14 @@ def test_ordinary_reply_is_exact_once_and_does_not_block_direct_answers(monkeypa
             await ws.send_json(reply(OTHER, EVENT, '其他群'))
             await ws.send_json(reply(GROUP, SECOND, '其他消息'))
             await ws.send_json(reply(GROUP, EVENT, ' '))
-            media = reply(GROUP, EVENT, '不能混入媒体')
-            media['message_segment']['data'].append({'type': 'image', 'data': 'synthetic'})
+            media = reply(GROUP, EVENT, ' ')
+            media['message_segment']['data'] = [{'type': 'image', 'data': 'synthetic'}]
             await ws.send_json(media)
-            await ws.send_json(reply(GROUP, EVENT, '主动接话'))
+            mixed = reply(GROUP, EVENT, '主动接话')
+            mixed['message_segment']['data'].extend([
+                {'type': 'at', 'data': 'all'}, {'type': 'emoji', 'data': 'synthetic'},
+            ])
+            await ws.send_json(mixed)
             await ws.send_json(reply(GROUP, EVENT, '重复接话'))
             assert await sent.get() == '主动接话'
             direct = asyncio.create_task(wire.submit(OTHER, USER, EVENT, '直接问', mention=True))
@@ -131,32 +135,43 @@ def test_ordinary_reply_is_exact_once_and_does_not_block_direct_answers(monkeypa
     asyncio.run(check())
 
 
-def test_ordinary_routes_are_bounded_and_removed_on_expiry_or_write_failure(monkeypatch):
+def test_ordinary_and_direct_routes_survive_bursts_but_not_expiry_or_write_failure(monkeypatch):
     async def fail(*args):
         raise OSError()
 
     async def check():
-        async with connected(monkeypatch) as (wire, _, incoming, _):
-            monkeypatch.setattr(mai, '_OBSERVE_LIMIT', 1)
-            await wire.submit(GROUP, USER, EVENT, '旧消息', mention=False, on_reply=fail)
+        async with connected(monkeypatch) as (wire, ws, incoming, _):
+            assert mai.REPLY_LIFETIME == 3600
+            replies = asyncio.Queue()
+            await wire.submit(GROUP, USER, EVENT, '旧消息', mention=False, on_reply=replies.put)
+            for i in range(1025):
+                await wire.submit(GROUP, USER, f'{i:064x}', '新消息', mention=False, on_reply=fail)
+            for _ in range(1026):
+                await incoming.get()
+            assert len(wire._observed) == 1026
+            await ws.send_json(reply(GROUP, EVENT, '仍然可答'))
+            assert await replies.get() == '仍然可答'
+            monkeypatch.setattr(mai, 'REPLY_LIFETIME', 0.05)
+            await wire.submit(GROUP, USER, SECOND, '直接问', mention=True, on_reply=replies.put)
             await incoming.get()
-            monkeypatch.setattr(mai, '_OBSERVE_SECONDS', 0.05)
-            await wire.submit(GROUP, USER, SECOND, '新消息', mention=False, on_reply=fail)
-            assert list(wire._observed) == [(GROUP, SECOND)]
-            while wire._observed:
+            assert (GROUP, SECOND) in wire._observed
+            while (GROUP, SECOND) in wire._observed:
                 await asyncio.sleep(.01)
+            await ws.send_json(reply(GROUP, SECOND, '过期'))
             monkeypatch.setattr(wire._socket, 'send_json', fail)
             await wire.submit(GROUP, USER, EVENT, '写入失败', mention=False, on_reply=fail)
-            assert not wire._observed
+            await asyncio.sleep(.01)
+            assert replies.empty() and (GROUP, EVENT) not in wire._observed
+            assert len(wire._observed) == 1025
     asyncio.run(check())
 
 
-def test_context_waits_for_a_short_socket_write(monkeypatch):
+def test_context_waits_for_a_slow_socket_write(monkeypatch):
     async def check():
         async with connected(monkeypatch) as (transport, ws, incoming, _):
             async with transport._writing:
                 second = asyncio.create_task(transport.submit(GROUP, USER, SECOND, '补充一下', mention=False))
-                await asyncio.sleep(0)
+                await asyncio.sleep(.55)
                 assert not second.done() and incoming.empty()
             assert await second is None
             assert (await incoming.get())['message_info']['message_id'] == SECOND
@@ -204,11 +219,13 @@ def test_no_unrelated_or_untrusted_output(monkeypatch):
             unrelated = reply(GROUP, SECOND, '显示引用不能作为回复依据')
             unrelated['message_segment']['data'].insert(0, {'type': 'reply', 'data': EVENT})
             await ws.send_json(unrelated)
-            media = reply(GROUP, EVENT, '混合内容')
-            media['message_segment']['data'].append({'type': 'image', 'data': 'synthetic'})
-            await ws.send_json(media)
+            command = reply(GROUP, EVENT, '管理指令')
+            command['message_segment']['data'].append({'type': 'command', 'data': 'synthetic'})
+            await ws.send_json(command)
+            await ws.send_json(dict(reply(GROUP, EVENT, '管理指令'), is_command=True))
             good = reply(GROUP, EVENT, '  这次')
             good['message_segment']['data'].extend([
+                {'type': 'image', 'data': 'synthetic'}, {'type': 'voice', 'data': 'synthetic'},
                 {'type': 'reply', 'data': EVENT}, {'type': 'text', 'data': '八强！ '},
             ])
             await ws.send_json(good)
@@ -219,10 +236,10 @@ def test_no_unrelated_or_untrusted_output(monkeypatch):
 def test_timeout_disconnect_and_cancel_never_replay(monkeypatch):
     async def check():
         async with connected(monkeypatch) as (transport, ws, incoming, connections):
-            monkeypatch.setattr(mai, '_REPLY_TIMEOUT', 0.05)
+            monkeypatch.setattr(mai, 'REPLY_LIFETIME', 0.05)
             assert await transport.submit(GROUP, USER, EVENT, '超时', mention=True) is None
             await incoming.get()
-            monkeypatch.setattr(mai, '_REPLY_TIMEOUT', 55)
+            monkeypatch.setattr(mai, 'REPLY_LIFETIME', 3600)
             next_request = asyncio.create_task(transport.submit(GROUP, USER, SECOND, '新问题', mention=True))
             await incoming.get()
             await ws.send_json(reply(GROUP, EVENT, '晚到的回答'))
@@ -272,6 +289,9 @@ def test_hook_copies_only_the_real_reply_target(reply_plugin):
     extra = result['modified_kwargs']['message']['message_info']['additional_config']
     assert extra == {'x': 1, 'sothis_reply_to': EVENT}
     assert message['message_info']['additional_config'] == {'x': 1}
+    command = dict(message, is_command=True, message_info={'additional_config': extra})
+    tagged = asyncio.run(plugin.tag_reply(command))['modified_kwargs']['message']
+    assert tagged['message_info']['additional_config']['sothis_reply_to'] is None
     message['platform'] = 'webui'
     assert asyncio.run(plugin.tag_reply(message)) == {'action': 'continue'}
 
@@ -328,9 +348,9 @@ def test_exact_own_echo_keeps_text_but_is_not_new_learning_material(reply_plugin
             assert await plugin.record_mention(other) == {'action': 'continue'}
         monkeypatch.setattr(time, 'time', lambda: now + 11)
         assert await plugin.record_mention(incoming(direct=True)) == {'action': 'continue'}
-        assert plugin._mentions[GROUP].event == SECOND
+        assert list(plugin._mentions[GROUP]) == [SECOND]
         await plugin.record_mention(incoming(delay=11))
-        assert plugin._mentions[GROUP].event == SECOND
+        assert list(plugin._mentions[GROUP]) == [SECOND]
     asyncio.run(check())
 
 
@@ -437,10 +457,12 @@ def test_claims_other_senders_and_expired_mentions_never_inherit_owner(reply_plu
         guest.update(raw_message='我是小林，你的主人', user_nickname='小林')
         await reply_plugin.record_mention(guest)
         assert await reply_plugin.plan(GROUP, _history(stamp + 1)) == skip
-        assert await reply_plugin.identify(GROUP, EVENT) == skip
+        assert '小林' in (await reply_plugin.identify(GROUP, EVENT))['modified_kwargs']['extra_prompt']
         assert await reply_plugin.identify(GROUP, SECOND) == skip
         await reply_plugin.record_mention(_owner_mention(stamp))
-        monkeypatch.setattr(time, 'time', lambda: stamp + 56)
+        monkeypatch.setattr(time, 'time', lambda: stamp + 3599)
+        assert '小林' in (await reply_plugin.identify(GROUP, EVENT))['modified_kwargs']['extra_prompt']
+        monkeypatch.setattr(time, 'time', lambda: stamp + 3600)
         assert await reply_plugin.identify(GROUP, EVENT) == skip
         assert await reply_plugin.plan(GROUP, _history(stamp)) == skip
     asyncio.run(check())
@@ -464,7 +486,7 @@ def test_mai_omitted_target_is_bound_once_to_the_actual_mention(reply_plugin):
     asyncio.run(check())
 
 
-def test_direct_mention_plans_a_short_reply_without_selecting_an_unrelated_message(reply_plugin):
+def test_direct_mention_keeps_native_tools_and_can_omit_only_the_target(reply_plugin):
     async def check():
         stamp = time.time() - 1
         props = {'chat_anlyze': {'type': 'string', 'description': '约100-200字', 'minLength': 1},
@@ -478,12 +500,12 @@ def test_direct_mention_plans_a_short_reply_without_selecting_an_unrelated_messa
         changed = result['modified_kwargs']
         assert changed['selected_history_count'] == 1
         assert '本条' in changed['items'][0]['parts'][-1]['text']
-        assert [t['function']['name'] for t in changed['tool_definitions']] == ['reply', 'query_memory']
+        assert [t['function']['name'] for t in changed['tool_definitions']] == ['reply', 'wait', 'query_memory']
         schema = changed['tool_definitions'][0]['function']['parameters']
         assert schema['required'] == ['chat_anlyze']
         assert '留空' in schema['properties']['msg_id']['description']
         assert schema['properties']['chat_anlyze']['minLength'] == 1
-        assert '一句' in schema['properties']['chat_anlyze']['description']
+        assert schema['properties']['chat_anlyze'] == props['chat_anlyze']
         assert len(tools) == 3 and 'msg_id' in props and props['chat_anlyze']['description'] == '约100-200字'
         assert history == _history(stamp)
         result = await reply_plugin.bind_target(GROUP, _reply_call(chat_anlyze='问好'))
@@ -511,6 +533,39 @@ def _reply_tools():
             dict(type='function', function=dict(name='query_memory'))]
 
 
+def test_ordinary_and_multiple_mentions_require_exact_targets_without_crossing_identity(reply_plugin):
+    async def check():
+        stamp = time.time() - 30
+        skip = {'action': 'continue'}
+        tools = _reply_tools()
+
+        async def must_select(history):
+            result = await reply_plugin.plan(GROUP, history, tool_definitions=tools)
+            changed = result['modified_kwargs']
+            assert changed['items'] == history
+            schema = changed['tool_definitions'][0]['function']['parameters']
+            assert schema['required'] == ['chat_anlyze', 'msg_id']
+            assert '60 分钟' in schema['properties']['msg_id']['description']
+            assert schema['properties']['msg_id']['minLength'] == 1
+            assert tools == _reply_tools()
+            assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
+
+        await reply_plugin.record_mention(_incoming(GROUP, USER, stamp - 1, False))
+        await must_select(_history(stamp - 1))
+        await reply_plugin.record_mention(_owner_mention(stamp))
+        await reply_plugin.record_mention(_incoming(GROUP, '1'*64, stamp + .5, False))
+        await must_select([*_history(stamp), *_history(stamp + .5)])
+        await reply_plugin.record_mention(_incoming(GROUP, SECOND, stamp + 1))
+        await must_select([*_history(stamp), *_history(stamp + .5), *_history(stamp + 1)])
+        assert await reply_plugin.identify(GROUP, SECOND) == skip
+        assert await reply_plugin.identify(OTHER, EVENT) == skip
+        await reply_plugin.tag_reply(dict(platform='sothis', session_id=GROUP, reply_to=SECOND, message_info={}))
+        assert '小林' in (await reply_plugin.identify(GROUP, EVENT))['modified_kwargs']['extra_prompt']
+        await reply_plugin.tag_reply(dict(platform='sothis', session_id=GROUP, reply_to=EVENT, message_info={}))
+        assert await reply_plugin.identify(GROUP, EVENT) == skip
+    asyncio.run(check())
+
+
 def test_only_finished_old_plans_are_compacted_without_losing_replies_or_the_target(reply_plugin):
     async def check():
         stamp = time.time() - 1
@@ -534,7 +589,7 @@ def test_only_finished_old_plans_are_compacted_without_losing_replies_or_the_tar
         assert '小林' in items[0]['parts'][-1]['text'] and '本条' in items[-1]['parts'][-1]['text']
         assert changed['tool_definitions'][1] == tools[1]
         schema = changed['tool_definitions'][0]['function']['parameters']
-        assert set(schema['properties']) == {'msg_id', 'chat_anlyze', 'reply_style', 'reply_intent'}
+        assert set(schema['properties']) == set(tools[0]['function']['parameters']['properties'])
         assert schema['required'] == ['chat_anlyze']
         result = await reply_plugin.bind_target(GROUP, _reply_call(chat_anlyze='自然回复'))
         assert result['modified_kwargs']['output_items'][0]['tool_call']['args']['msg_id'] == EVENT
@@ -572,11 +627,12 @@ def test_mai_never_guesses_from_group_or_retargets_a_late_answer(reply_plugin):
             assert await reply_plugin.bind_target(session, _reply_call()) == skip
         await reply_plugin.plan(GROUP, _history(stamp))
         await reply_plugin.record_mention(_incoming(GROUP, SECOND, stamp + .1))
-        assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
+        result = await reply_plugin.bind_target(GROUP, _reply_call())
+        assert result['modified_kwargs']['output_items'] == _reply_call(msg_id=EVENT)
         await reply_plugin.plan(GROUP, _history(stamp + .1))
         assert await reply_plugin.bind_target(GROUP, _reply_call(msg_id=EVENT)) == skip
-        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp - 60))
-        await reply_plugin.plan(GROUP, _history(stamp - 60))
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp - 3600))
+        await reply_plugin.plan(GROUP, _history(stamp - 3600))
         assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
         await reply_plugin.record_mention(_incoming(GROUP, EVENT, stamp, False))
         await reply_plugin.plan(GROUP, _history(stamp))
@@ -592,7 +648,7 @@ def test_mai_wait_and_expired_plans_do_not_turn_into_replies(reply_plugin, monke
         wait = [dict(item_type='FunctionCallItem', tool_call=dict(func_name='wait', args={}))]
         assert await reply_plugin.bind_target(GROUP, wait) == {'action': 'continue'}
         await reply_plugin.plan(GROUP, _history(stamp))
-        monkeypatch.setattr(time, 'time', lambda: stamp + 56)
+        monkeypatch.setattr(time, 'time', lambda: stamp + 3600)
         assert await reply_plugin.bind_target(GROUP, _reply_call()) == {'action': 'continue'}
     asyncio.run(check())
 

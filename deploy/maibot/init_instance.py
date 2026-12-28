@@ -26,11 +26,8 @@ def configure_bot(config, token):
     )
     chat = config['chat']
     chat.update(enable_reply_at=False, max_context_size=30)
-    # 1.5.0 中 0 会连 @ 也静默。是否真的允许发回 QQ 由 Sothis 审核。
-    chat['reply_timing'].update(
-        talk_value=0.001, inevitable_at_reply=True, mentioned_bot_reply=False,
-        message_debounce_mode='off', private_reply_paused=True,
-    )
+    # 群聊查看频率、点名和 @ 触发沿用麦麦原生设置。
+    chat['reply_timing'].update(message_debounce_mode='off', private_reply_paused=True)
     chat['reply_style'].update(
         group_quote_frequency='never',
         group_chat_prompt=(

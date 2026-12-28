@@ -137,6 +137,19 @@ class IdentityTests(unittest.TestCase):
         self.assertTrue(gate.claim(request()))
         self.assertFalse(gate.claim(request(id='')))
 
+    def test_busy_hour_deduplicates_without_blocking_new_messages(self):
+        gate = EventGate(clock=lambda: 1)
+        for i in range(4097):
+            self.assertTrue(gate.claim(request(id=str(i))))
+        self.assertFalse(gate.claim(request(id='0')))
+        with tempfile.TemporaryDirectory() as tmp:
+            state = PlatformState(Path(tmp))
+            with state.connect() as db:
+                db.executemany('INSERT INTO event_claims VALUES (?, ?)', ((str(i), 3600) for i in range(4096)))
+            self.assertTrue(state.claim_event(request(), now=1))
+            self.assertFalse(state.claim_event(request(), now=2))
+            self.assertTrue(state.claim_event(request(), now=3601))
+
     def test_scope_non_at_defaults_on_and_admin_is_not_inherited(self):
         config = PilotConfig('app', 'fake', users=frozenset({'u'}), groups=frozenset({'g'}))
         self.assertTrue(config.allows('group_at', 'member', 'g'))

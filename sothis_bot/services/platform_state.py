@@ -165,8 +165,6 @@ class PlatformState:
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             db.execute('DELETE FROM event_claims WHERE expires<=?', (now,))
-            if db.execute('SELECT COUNT(*) FROM event_claims').fetchone()[0] >= 4096:
-                return False
             return db.execute('INSERT OR IGNORE INTO event_claims VALUES (?,?)', (digest, now + 3600)).rowcount == 1
 
     def bind(self, actor, player):

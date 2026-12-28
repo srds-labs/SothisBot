@@ -88,6 +88,19 @@ def test_corrupt_file_does_not_break_chat_or_get_overwritten(tmp_path):
     assert path.read_bytes() == b'{broken'
 
 
+def test_names_remain_available_in_large_groups(tmp_path):
+    path = tmp_path / PATH
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({f'{i:064x}': '小明' for i in range(14000)}), encoding='utf-8')
+    names = mai_names.MaiNames(tmp_path, [])
+    for i in range(513):
+        names._vote(f'{i+14000:064x}', '阿青', A)
+    names._resolve(B, '阿青，你来吗', '', f'{14000:064x}')
+    again = mai_names.MaiNames(tmp_path, [])
+    assert again._resolve(f'{14000:064x}', '来了', '', '') == '阿青'
+    assert again._resolve(f'{0:064x}', '嗯', '', '') == '小明'
+
+
 def test_simultaneous_introductions_and_reserved_names(tmp_path):
     async def run():
         names = mai_names.MaiNames(tmp_path, ['小林'])

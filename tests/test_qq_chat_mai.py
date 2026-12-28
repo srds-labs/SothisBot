@@ -89,11 +89,14 @@ def test_mai_can_pick_an_ordinary_message_then_receive_a_quoted_followup(tmp_pat
             assert info['additional_config']['at_bot']
             await ws.send_json(reply(info['group_info']['group_id'], info['message_id'], '我也想试试'))
             await follow
+            async with asyncio.timeout(1):
+                while client.send_to_group.await_count < 2:
+                    await asyncio.sleep(.01)
             assert [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list] == ['first', 'third']
     asyncio.run(run())
 
 
-def test_ordinary_reply_rechecks_scope_and_qq_deadline_and_skips_bots_and_quotes(tmp_path):
+def test_ordinary_reply_rechecks_scope_and_qq_deadline_and_skips_bots(tmp_path):
     async def run():
         mai, handle, client = make(tmp_path)
         await enroll(mai, handle, client, 'g')
@@ -103,10 +106,12 @@ def test_ordinary_reply_rechecks_scope_and_qq_deadline_and_skips_bots_and_quotes
         await handle(client, robot)
         await sdk_handle(handle, client, quoted_message('好的', id='quote'))
         assert mai.transport.submit.await_count == 2
-        assert all(call.kwargs['on_reply'] is None for call in mai.transport.submit.await_args_list)
+        robot_call, quote = mai.transport.submit.await_args_list
+        assert robot_call.kwargs['on_reply'] is None
+        assert not quote.kwargs['mention'] and callable(quote.kwargs['on_reply'])
         original = event('group', id='old', text='过期了')
         await handle(client, original)
-        original.timestamp = datetime.now(timezone.utc) - timedelta(seconds=301)
+        original.timestamp = datetime.now(timezone.utc) - timedelta(seconds=3601)
         await mai.transport.submit.await_args.kwargs['on_reply']('太晚了')
         await handle(client, event('group', id='pause', text='换个话题'))
         callback = mai.transport.submit.await_args.kwargs['on_reply']
@@ -115,6 +120,136 @@ def test_ordinary_reply_rechecks_scope_and_qq_deadline_and_skips_bots_and_quotes
         mai.scope.change('resume', key, 1)
         await callback('不要补发')
         client.send_to_group.assert_not_awaited()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('kind', ['group', 'group_at'])
+def test_mai_replies_within_hour_in_order_without_clipping_or_replaying(tmp_path, kind):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = dict(id='accepted')
+        mai.transport.submit.return_value = None
+        original = event(kind, text='大家怎么看', id='post')
+        original.timestamp = datetime.now(timezone.utc) - timedelta(seconds=301)
+        await handle(client, original)
+        await handle(client, original)
+        mai.transport.submit.assert_awaited_once()
+        reply = mai.transport.submit.await_args.kwargs['on_reply']
+        text = '甲' * 1499 + '&<@all> @everyone' + '乙' * 1520
+        await asyncio.gather(reply(text), reply(text))
+        sent = client.send_to_group.await_args_list
+        assert [(c.kwargs['msg_id'], c.kwargs['msg_seq']) for c in sent] == [
+            ('post', 1), ('post', 2), ('post', 3)]
+        chunks = [c.kwargs['message'] for c in sent]
+        assert all(part.type == 'text' for chunk in chunks for part in chunk)
+        whole = ''.join(chunk.extract_plain_text() for chunk in chunks)
+        assert whole == '甲' * 1499 + '&<\u200b@all> @\u200beveryone' + '乙' * 1520
+        # 原来的查卡和管理等业务仍按各自的有效期处理。
+        old = event(kind, text='ping', id='expired-command')
+        old.timestamp = original.timestamp
+        await handle(client, old)
+        assert client.send_to_group.await_count == 3
+        mai.transport.submit.assert_awaited_once()
+    asyncio.run(run())
+
+
+def test_mai_does_not_repeat_partial_or_unconfirmed_delivery(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.side_effect = [dict(id='confirmed'), {}]
+        await handle(client, event('group', id='post', text='大家怎么看'))
+        reply = mai.transport.submit.await_args.kwargs['on_reply']
+        await reply('长' * 4600)
+        await reply('不应重发')
+        assert [c.kwargs['msg_seq'] for c in client.send_to_group.await_args_list] == [1, 2]
+    asyncio.run(run())
+
+
+def test_mai_reply_receipts_live_for_the_whole_window_across_busy_groups(monkeypatch):
+    from sothis_bot.qq_official import mai_replies
+    from types import SimpleNamespace
+    now = 0
+    monkeypatch.setattr(mai_replies, 'time', SimpleNamespace(monotonic=lambda: now))
+    index, client = mai_replies.ReplyIndex(), bot()
+    index.record('g', dict(id='old', ext_info={'ref_idx': 'old'}))
+    for i in range(4100):
+        index.record('other', dict(id=str(i)))
+    now = 3599
+    assert index.dialog(client, quoted_message('还记得吗')).reply_to_me
+    now = 3600
+    index.record('other', dict(id='new'))
+    assert not index.dialog(client, quoted_message('还记得吗')).reply_to_me
+    assert len(index.sent) == 1
+
+
+def test_mai_only_continues_when_business_has_no_more_pages(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = dict(id='confirmed')
+        # 先留下原来业务的未完内容。
+        with patch.object(plugin, 'reply_for', AsyncMock(return_value='业' * 7600)):
+            await handle(client, event('group_at', text='ping', id='business'))
+        assert client.send_to_group.await_count == 5
+        mai.transport.submit.return_value = '聊' * 7600
+        await handle(client, event('group_at', text='讲个故事', id='ask'))
+        assert client.send_to_group.await_count == 10
+        for i, char in enumerate(('业', '聊')):
+            await handle(client, event('group', text='继续', id='continue' + str(i)))
+            assert str(client.send_to_group.await_args.kwargs['message']).startswith(char)
+        mai.transport.submit.assert_awaited_once()
+        mai.transport.submit.return_value = '故事还有后续'
+        await handle(client, event('group_at', text='继续', id='followup'))
+        assert mai.transport.submit.await_count == 2
+        assert mai.transport.submit.await_args.args[3] == '继续'
+        assert str(client.send_to_group.await_args.kwargs['message']) == '故事还有后续'
+    asyncio.run(run())
+
+
+def test_mai_uses_new_body_of_human_replies_mentions_media_and_links(tmp_path):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = dict(id='accepted')
+        def mention(name):
+            return dict(scope='single', id=name, member_openid=name, username=name,
+                        bot=name == 'B', is_you=name == 'B')
+
+        person = dict(id='p', member_openid='p', bot=False)
+        image = dict(content_type='image/png', url='https://example.org/private')
+        messages = [
+            quoted_message('这个我赞同', id='quote', source=person, old_text='群码'),
+            shared_event(content='<@p> 你呢', id='mention', message_type=0, ark_data=None,
+                         mentions=[mention('p')]),
+            shared_event(content='<@p> <@q> !真有意思', id='two', message_type=0, ark_data=None,
+                         mentions=[mention('p'), mention('q')]),
+            qq_message('看图 <emoji:123>', id='image', target=None, attachments=[image]),
+            qq_message('#新品 https://example.org/private', id='url', target=None),
+            shared_event(content='<@B> <@p> 来看看 <emoji:112>', id='direct', message_type=0,
+                         ark_data=None, mentions=[mention('B'), mention('p')], attachments=[image]),
+        ]
+        for incoming in messages:
+            await sdk_handle(handle, client, incoming)
+        calls = mai.transport.submit.await_args_list
+        assert [c.args[3] for c in calls] == ['这个我赞同', '你呢', '!真有意思', '看图', '#新品 [链接]', '来看看']
+        assert [c.kwargs['mention'] for c in calls] == [False] * 5 + [True]
+        for call in calls[:-1]:
+            await call.kwargs['on_reply']('有道理')
+        sent = [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list]
+        assert sent == ['direct', 'quote', 'mention', 'two', 'image', 'url']
+        for bad in [qq_message('<@QQMENTION> 你好吗', target='other', id='other'),
+                    qq_message('<@all> 大家好', id='all'),
+                    qq_message('<emoji:112>', id='empty', attachments=[image]),
+                    qq_message('群码', id='unsafe', attachments=[image])]:
+            await sdk_handle(handle, client, bad)
+        assert client.send_to_group.await_count == len(messages)
+        assert mai.transport.submit.await_count == len(messages)
     asyncio.run(run())
 
 
@@ -393,7 +528,7 @@ def test_mai_busy_and_offline_are_silent_but_explicit_status_works(tmp_path):
     asyncio.run(run())
 
 
-def test_mai_queue_does_not_block_another_group_or_replay_after_resume(tmp_path):
+def test_mai_slow_reply_does_not_block_group_members_or_replay_after_resume(tmp_path):
     async def run():
         mai, handle, client = make(tmp_path)
         for room in ('one', 'two'):
@@ -410,63 +545,78 @@ def test_mai_queue_does_not_block_another_group_or_replay_after_resume(tmp_path)
         mai.transport.submit.side_effect = reply
         first = asyncio.create_task(handle(client, event('group_at', group='one', text='第一条', id='a')))
         await asyncio.wait_for(started.wait(), 3)
-        second = asyncio.create_task(handle(client, event('group_at', group='one', user='guest', text='第二条', id='b')))
+        await asyncio.wait_for(handle(client, event('group_at', group='one', user='guest', text='第二条', id='b')), 3)
         await asyncio.wait_for(handle(client, event('group_at', group='two', text='另一群', id='c')), 3)
-        assert not second.done()
-        assert client.send_to_group.await_args.kwargs['msg_id'] == 'c'
+        assert [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list] == ['b', 'c']
         key = mai.scope.listing()['groups'][0]['id']
         mai.scope.change('pause', key, 0)
         mai.scope.change('resume', key, 1)
         release.set()
-        await asyncio.wait_for(asyncio.gather(first, second), 3)
-        assert [c.args[3] for c in mai.transport.submit.await_args_list] == ['第一条', '另一群']
-        client.send_to_group.assert_awaited_once()
+        await asyncio.wait_for(first, 3)
+        assert [c.args[3] for c in mai.transport.submit.await_args_list] == ['第一条', '第二条', '另一群']
+        assert [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list] == ['b', 'c']
     asyncio.run(run())
 
 
-@pytest.mark.parametrize('interruption', ['timeout', 'cancel', 'reconnect', 'full'])
-def test_queued_mentions_are_bounded_and_not_replayed(tmp_path, monkeypatch, interruption):
+@pytest.mark.parametrize('interruption', ['cancel', 'reconnect'])
+def test_mai_interrupted_name_lookup_is_not_replayed(tmp_path, interruption):
     async def run():
         mai, handle, client = make(tmp_path)
         await enroll(mai, handle, client, 'g')
         client.send_to_group.reset_mock()
         started, release = asyncio.Event(), asyncio.Event()
 
-        async def reply(*args, **kwargs):
-            started.set()
-            await release.wait()
-            return '回复'
+        async def resolve(user, text, **kwargs):
+            if text == '第二条':
+                started.set()
+                await release.wait()
 
         mai.transport.connection_epoch = 1
-        mai.transport.submit.side_effect = reply
-        first = asyncio.create_task(handle(client, event('group_at', text='第一条', id='one')))
-        await asyncio.wait_for(started.wait(), 3)
-        if interruption == 'timeout':
-            monkeypatch.setattr('sothis_bot.qq_official.mai_chat._QUEUE_TIMEOUT', .03)
-        elif interruption == 'full':
-            monkeypatch.setattr('sothis_bot.qq_official.mai_chat._ROOM_LIMIT', 1)
+        mai._members.resolve = resolve
+        await handle(client, event('group_at', text='第一条', id='one'))
         second = asyncio.create_task(handle(client, event('group_at', text='第二条', id='two')))
-        if interruption in ('full', 'timeout'):
-            await asyncio.wait_for(second, 3)
+        await asyncio.wait_for(started.wait(), 3)
+        if interruption == 'cancel':
+            second.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await second
         else:
-            async with asyncio.timeout(3):
-                while next(iter(mai._rooms.values())).count != 2:
-                    await asyncio.sleep(.001)
-            if interruption == 'cancel':
-                second.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    await second
-            else:
-                mai.transport.connection_epoch += 1
-        release.set()
-        await asyncio.wait_for(first, 3)
-        if interruption == 'reconnect':
+            mai.transport.connection_epoch += 1
+            release.set()
             await asyncio.wait_for(second, 3)
-        assert not mai._rooms
         mai.transport.submit.assert_awaited_once()
-        assert all(call.kwargs['msg_id'] != 'two' for call in client.send_to_group.await_args_list)
+        assert [call.kwargs['msg_id'] for call in client.send_to_group.await_args_list] == ['one']
         await handle(client, event('group_at', text='新问题', id='three'))
         assert client.send_to_group.await_args.kwargs['msg_id'] == 'three'
+    asyncio.run(run())
+
+
+def test_mai_does_not_limit_unanswered_mentions_or_clip_group_text(tmp_path, monkeypatch):
+    from test_qq_chat_transport import connected, reply
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        async with connected(monkeypatch) as (wire, ws, incoming, _):
+            mai.transport = wire
+            body = '这是群里的一段话' * 400
+            targets = []
+            for i in range(15):
+                await handle(client, event('group' if i == 0 else 'group_at', text=body + str(i), id=str(i)))
+                received = await incoming.get()
+                assert received['message_segment']['data'][-1]['data'] == body + str(i)
+                info = received['message_info']
+                assert info['additional_config']['at_bot'] == (i > 0)
+                targets.append((info['group_info']['group_id'], info['message_id']))
+            assert len(set(targets)) == 15
+            client.send_to_group.assert_not_awaited()
+            for count, i in enumerate([14, 0, 1], start=1):
+                await ws.send_json(reply(*targets[i], '回复' + str(i)))
+                while client.send_to_group.await_count < count:
+                    await asyncio.sleep(.01)
+                sent = client.send_to_group.await_args.kwargs
+                assert sent['msg_id'] == str(i) and str(sent['message']) == '回复' + str(i)
     asyncio.run(run())
 
 

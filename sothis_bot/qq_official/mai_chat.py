@@ -3,7 +3,7 @@ import asyncio
 import json
 import os
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -15,17 +15,6 @@ from .mai_replies import Dialog
 from .mai_scope import MaiScope
 from .mai_transport import MaiTransport
 from .preview import report
-
-
-@dataclass
-class _Room:
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    count: int = 0
-
-
-_QUEUE_TIMEOUT = 60
-_ROOM_LIMIT = 4
-_TOTAL_LIMIT = 12
 
 
 def _owner_names(home, admins):
@@ -61,8 +50,6 @@ class MaiChat:
         self._heartbeat = None
         self._listening = False
         self._gate = EventGate()
-        self._rooms: dict[str, _Room] = {}
-        self._slots = asyncio.Semaphore(3)
 
     def _status(self):
         if not self.transport.connected:
@@ -135,10 +122,11 @@ class MaiChat:
             report('mai_issue_failed', exc)
             return '暂时无法获取群码。'
 
-    async def _send(self, request, *, mention, robot=False, dialog=Dialog(), on_reply=None):
+    async def _send(self, request, *, epoch, mention, robot=False, dialog=Dialog(), on_reply=None):
         group = self._group(request)
         if group is None:
             return None
+        connection = self.transport.connection_epoch
         user = _digest('bot' if robot else 'member', request.actor.key)
         event = _digest(group, user, request.event_id)
         text = request.text.strip()
@@ -152,17 +140,20 @@ class MaiChat:
                 target = _digest('member', replace(request.actor, opaque_id=dialog.target).key)
             if not nickname or target:
                 display = await self._members.resolve(user, text, username=dialog.username, target=target)
+        if (await self.epoch(request) != epoch or self._status() != 'ready'
+                or connection != self.transport.connection_epoch):
+            return None
+        callback = partial(on_reply, epoch=epoch) if on_reply is not None and not robot else None
         return await self.transport.submit(group, user, event, text, mention=mention, nickname=nickname,
-                                           display_name=display if not nickname else None, on_reply=on_reply)
+                                           display_name=display if not nickname else None, on_reply=callback)
 
     async def observe(self, request, *, robot=False, dialog=Dialog(), on_reply=None):
-        if (self._status() != 'ready' or not 0 < len(request.text.strip()) <= 1970
+        if (self._status() != 'ready' or not request.text.strip()
                 or not (epoch := await self.epoch(request)) or not self._gate.claim(request)):
             return
-        callback = partial(on_reply, epoch=epoch) if on_reply is not None and not robot else None
-        await self._send(request, mention=False, robot=robot, dialog=dialog, on_reply=callback)
+        await self._send(request, epoch=epoch, mention=False, robot=robot, dialog=dialog, on_reply=on_reply)
 
-    async def answer(self, request, epoch, *, dialog=Dialog()):
+    async def answer(self, request, epoch, *, dialog=Dialog(), on_reply=None):
         if not epoch or await self.epoch(request) != epoch:
             return None
         text = request.text.strip()
@@ -179,36 +170,12 @@ class MaiChat:
             return await asyncio.to_thread(self.service.budget.summary)
         if text == '清空对话':
             return '麦麦的群聊记忆由管理员管理，未清除任何记录。'
-        if len(text) > 2000:
-            return '这条消息太长了，请控制在 2000 字以内。'
-        group = self._group(request)
-        # 麦麦每个会话一次只关联一个回复目标。同群排队，不占用其他群的生成名额。
-        if sum(room.count for room in self._rooms.values()) >= _TOTAL_LIMIT:
-            report('mai_queue_full')
-            return None
-        room = self._rooms.setdefault(group, _Room())
-        if room.count >= _ROOM_LIMIT:
-            report('mai_room_full')
-            return None
-        room.count += 1
-        connection = self.transport.connection_epoch
         try:
-            async with asyncio.timeout(_QUEUE_TIMEOUT) as waiting, room.lock, self._slots:
-                waiting.reschedule(None)  # 出队后使用传输层自己的单轮超时。
-                if (await self.epoch(request) != epoch or self._status() != 'ready'
-                        or connection != self.transport.connection_epoch):
-                    return None
-                result = await self._send(request, mention=True, dialog=dialog)
-        except TimeoutError:
-            report('mai_queue_timeout')
-            return None
+            # 只等写入麦麦。@ 消息和普通发言都按各自的原消息 ID 回传，不锁住整个群。
+            result = await self._send(request, epoch=epoch, mention=True, dialog=dialog, on_reply=on_reply)
         except Exception as exc:
             report('mai_reply_failed', exc)
             return None
-        finally:
-            room.count -= 1
-            if not room.count:
-                self._rooms.pop(group, None)
         if not result or not result.strip() or await self.epoch(request) != epoch:
             return None
         return result

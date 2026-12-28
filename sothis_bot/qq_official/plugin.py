@@ -1,5 +1,6 @@
 """事件绑定的查询与媒体回复；不启动旧入口后台采集，也不继承旧管理权限。"""
 from dataclasses import replace
+from weakref import WeakValueDictionary
 
 from .output_templates import present
 from nonebot import on_message, on_notice
@@ -8,7 +9,8 @@ from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreat
 from nonebot.rule import Rule
 
 from .commands import parse_command, reply_for, is_group_request, is_download_request
-from .delivery import ReplyPager, TEXT_CHARS
+from .delivery import PENDING_SECONDS, ReplyPager, TEXT_CHARS
+from .mai_replies import REPLY_LIFETIME as MAI_REPLY_LIFETIME, ReplyIndex
 from .preview import handle_preview, report
 from .card_actions import CardActions
 from .callbacks import CallbackController
@@ -35,24 +37,21 @@ def _addressed(event):
     )
 
 
-def _chat_text(bot, event, request, *, background=False, control=False, dialog=None):
-    """只有麦麦允许引用本机器人的文字追问。管理命令仍拒绝引用。"""
+def _chat_text(bot, event, request, *, control=False):
+    """旧版聊天及管理命令仍只接受单纯的文本，拒绝引用。"""
     from sothis_bot.services.link_targets import URL
-    to_me = dialog is not None and dialog.reply_to_me
-    to_member = dialog.target if background and dialog is not None else None
     if (not isinstance(event, GroupMessageCreateEvent)
-            or (not background and (event.author.bot or (not control and not to_me and not _addressed(event))))
+            or event.author.bot or (not control and not _addressed(event))
             or getattr(bot, 'interaction', None) is not None
-            or event.message_type not in (None, 0, 103) or event.msg_elements
-            or (dialog is None and (event.message_type == 103 or event.reply or getattr(event, 'message_reference', None)))
+            or event.message_type not in (None, 0) or event.msg_elements
+            or event.reply or getattr(event, 'message_reference', None)
             or getattr(event, 'ark_data', None)
             or request.attachments or request.shared_video is not None
-            or request.mentions_everyone or any(m.opaque_id != to_member for m in request.mentioned_members)
+            or request.mentions_everyone or request.mentioned_members
             or any(marker in (event.content or '') for marker in ('@everyone', '<qqbot-at-everyone', '<emoji:', '<faceType='))
             or not request.text.strip() or URL.search(request.text)):
         return False
-    # 单独 @ 一位群友只供背景和称呼学习。群聊指令仍只认当前机器人。
-    if any(m.scope != 'single' or not (m.is_you or to_member == m.member_openid) for m in event.mentions or ()):
+    if any(m.scope != 'single' or not m.is_you for m in event.mentions or ()):
         return False
     allowed_ids = {str(bot.self_id)}
     for mention in event.mentions or ():
@@ -63,15 +62,36 @@ def _chat_text(bot, event, request, *, background=False, control=False, dialog=N
     ) for part in event.get_message())
 
 
+def _mai_request(bot, event, request, command):
+    """只取这条消息的新正文。引用、附件、QQ 表情和 @ 标识不送给模型。"""
+    from sothis_bot.services.link_targets import URL
+    self_ids = {str(bot.self_id), getattr(getattr(bot, 'self_info', None), 'id', None)} - {None, ''}
+    if (getattr(bot, 'interaction', None) is not None or event.msg_elements or getattr(event, 'ark_data', None)
+            or event.message_type not in (None, 0, 1, 7, 103) or request.shared_video is not None
+            or request.actor.opaque_id in self_ids or event.author.id in self_ids or request.mentions_everyone
+            or any(m.scope != 'single' or (m.bot and not m.is_you) for m in event.mentions or ())
+            or any(marker in (event.content or '') for marker in ('@everyone', '<qqbot-at-everyone'))
+            or request.text.lstrip().startswith(('/', '／', 'sothis-qq:', '配对聊天'))
+            or command in _MAI_CONTROLS or command in {
+                '撤销别名', '取消', '退出', 'cancel', '候选页', '罕贵选择', '罕贵页', '曲线页', '卡价曲线图'}):
+        return None
+    # 保留带链接的聊天正文，不转发可能包含私密参数的地址。业务链接优先走原有解析。
+    text = request.text.strip()
+    if not URL.sub('', text).strip():
+        return None
+    return replace(request, text=URL.sub('[链接]', text), attachments=())
+
+
 def _chat_output(text):
     # SDK 会把字符串里的 <@all> 等标记重新解析为 QQ 消息段。
     return str(text).replace('&', '&amp;').replace('<', '<\u200b').replace('@everyone', '@\u200beveryone')
 
 
 def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None, mai=None):
-    from .mai_replies import ReplyIndex
     from .mai_mute import MaiMute
     replies = ReplyIndex()
+    mai_locks = WeakValueDictionary()
+    mai_pending = {}
     pager = ReplyPager()
     catalog = None
     if config.catalog_path is not None:
@@ -87,7 +107,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
     history_buttons = HistoryButtons(queries.price_reports, results)
     cards = CardActions(catalog, image_loader=image_loader, price_backend=price_backend, result_delivery=results, price_history=history_buttons)
     gate = EventGate()
-    inflight = {}
+    inflight = set()
 
     def allowed(event: MessageEvent) -> bool:
         if isinstance(event, GroupAtMessageCreateEvent):
@@ -122,6 +142,78 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
     except ValueError:
         pass  # Isolated matcher tests have no initialized driver.
 
+    async def send_mai(bot, event, request, text, epoch):
+        # 一次只消费原消息的 QQ 回复次数，业务续页和麦麦长回复各自保留。
+        now = pager.clock()
+        for key in [k for k, (expiry, _, _) in mai_pending.items() if expiry <= now]:
+            mai_pending.pop(key)
+        bot.on_group_sent = replies.record
+        hint = str(present('paging.continue'))[:400]
+        slots = pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME)
+        if not slots:
+            report('mai_auto_reply_expired')
+            return
+        for remaining in reversed(range(slots)):
+            if (await mai.epoch(request) != epoch or not allowed(event)
+                    or not pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME)):
+                report('mai_auto_reply_expired')
+                return
+            more = not remaining and len(text) > TEXT_CHARS
+            size = TEXT_CHARS - len(hint) if more else TEXT_CHARS
+            # SDK 逐段解码，不能从 &amp; 中间切开。
+            if len(text) > size and (amp := text.rfind('&', size - 4, size)) >= 0:
+                size = amp
+            payload, text = text[:size], text[size:]
+            receipt = await bot.send(event, payload + hint if more else payload)
+            sent = receipt.get('id') if isinstance(receipt, dict) else getattr(receipt, 'id', None)
+            if not sent:
+                report('mai_auto_reply_unconfirmed')
+                return
+            report('mai_auto_reply_accepted')
+            if not text:
+                return
+            if more:
+                mai_pending[request.session] = (pager.clock() + PENDING_SECONDS, epoch, text)
+
+    async def route_mai(bot, event, request, dialog, *, direct, continuing):
+        # 普通发言只有被麦麦选中回复时才登记业务去重。@ 消息在进模型前登记。
+        async def claim():
+            if not gate.claim(request):
+                return False
+            return queries.state is None or await asyncio.to_thread(queries.state.claim_event, request)
+
+        delivered = False
+
+        async def reply(text, *, epoch):
+            nonlocal delivered
+            if delivered or not text or not text.strip():
+                return
+            delivered = True
+            if direct or await claim():
+                await send_mai(bot, event, request, _chat_output(text), epoch)
+
+        robot = event.author.bot
+        if not direct:
+            await mai.observe(request, robot=robot, dialog=dialog, on_reply=None if robot else reply)
+            return True
+
+        # 只为同一人的直接提问保序到提交完成，不等模型生成，也不占用原有业务锁。
+        async with mai_locks.setdefault(request.session, asyncio.Lock()):
+            epoch = await mai.epoch(request)
+            if not epoch:
+                return False
+            if not pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME) or not await claim():
+                return True
+            if continuing and (pending := mai_pending.pop(request.session, None)):
+                expiry, previous, text = pending
+                if expiry > pager.clock() and previous == epoch:
+                    await send_mai(bot, event, request, text, epoch)
+                    return True
+            answer = await mai.answer(request, epoch, dialog=dialog, on_reply=reply)
+        if answer:
+            await reply(answer, epoch=epoch)
+        return True
+
     async def process(bot, event):
         if str(bot.self_id) != config.app_id or not allowed(event):
             return
@@ -136,7 +228,11 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             except Exception as exc:
                 report('replay_request_failed', exc)
             return
-        if key is None or not pager.capacity(event, key[1], lifetime=3600 if is_download_request(request) else None):
+        if key is None:
+            return
+        in_time = pager.capacity(event, key[1], lifetime=3600 if is_download_request(request) else None)
+        if not in_time and (mai is None or key[1] != 'group'
+                            or not pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME)):
             return
         dialog = None
         if isinstance(event, GroupMessageCreateEvent):
@@ -159,67 +255,43 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             if command == '群码' and not argument and request.actor.opaque_id not in config.admins:
                 return
             control = mai is not None and command in _MAI_CONTROLS and not argument
-            if robot or (request.shared_video is None and not addressed and not control and not is_group_request(
-                    request.text, price_active=(price_backend is not None and price_backend.active(key))
-                    or (queries.price_reports is not None and queries.price_reports.active(request.session)))):
-                if (mai is not None and not addressed and not control
-                        and request.actor.opaque_id != str(bot.self_id)
-                        and request.text.strip() not in {'群码', '麦麦状态', '聊天额度', '清空对话'}
-                        and not request.text.lstrip().startswith(('/', '／', '!', '#', 'sothis-qq:', '配对聊天'))
-                        and _chat_text(bot, event, request, background=True, dialog=dialog)):
-                    async def reply_to_group(text, *, epoch):
-                        # 只在选中原消息后占用去重记录。直接回复，不改动该群友的查卡、报价续页。
-                        if not gate.claim(request):
-                            return
-                        if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
-                            return
-                        if (await mai.epoch(request) != epoch or not allowed(event)
-                                or not pager.capacity(event, 'group')):
-                            report('mai_auto_reply_expired')
-                            return
-                        bot.on_group_sent = replies.record
-                        receipt = await bot.send(event, _chat_output(text)[:TEXT_CHARS])
-                        sent = receipt.get('id') if isinstance(receipt, dict) else getattr(receipt, 'id', None)
-                        report('mai_auto_reply_accepted' if sent else 'mai_auto_reply_unconfirmed')
-
-                    # 单独点名其他群友、引用其他消息和机器人发言仍只作为背景。
-                    ordinary = (not robot and not event.mentions and not event.reply and event.message_type != 103
-                                and not getattr(event, 'message_reference', None))
-                    try:
-                        await mai.observe(request, robot=robot, dialog=dialog,
-                                          on_reply=reply_to_group if ordinary else None)
-                    except Exception as exc:
-                        report('mai_observe_failed', exc)
+            business = request.shared_video is not None
+            if not business and (mai is not None or not addressed):
+                pricing = ((price_backend is not None and price_backend.active(key))
+                           or (queries.price_reports is not None and queries.price_reports.active(request.session)))
+                business = is_group_request(request.text, price_active=pricing)
+            continuing = (command == '继续' and not argument and not results.has_pending(bot, event)
+                          and not ((pending := pager.pending.get(key)) and pending.expires > pager.clock()))
+            direct = addressed or continuing
+            if (mai is not None and (not business or continuing) and not (robot and direct)
+                    and (direct or request.text.strip() not in {'聊天额度', '清空对话'})
+                    and (message := _mai_request(bot, event, request, command)) is not None):
+                try:
+                    if await route_mai(bot, event, message, dialog, direct=direct, continuing=continuing):
+                        return
+                except Exception as exc:
+                    report('mai_reply_failed' if direct else 'mai_observe_failed', exc)
+                    return
+            if not in_time or robot or not (addressed or control or business):
                 return
         if not gate.claim(request):
             return
-        if (mai is not None and request.session in inflight
-                and _chat_text(bot, event, request, dialog=dialog) and not is_group_request(request.text)):
-            # 同一人连续 @ 时，前一句可能还在查群授权。只等入口放行，不等模型生成。
-            try:
-                async with asyncio.timeout(1):
-                    while previous := inflight.get(request.session):
-                        await previous.wait()
-            except TimeoutError:
-                report('mai_dispatch_busy')
-                return
         if request.session in inflight:
             if not is_download_request(request):
                 from .media import send_formatted
                 await send_formatted(bot, event, present('paging.plugin_e278b7fd', {}), pager)
             return
-        released = inflight[request.session] = asyncio.Event()
+        inflight.add(request.session)
         try:
             if queries.state is not None and not await asyncio.to_thread(queries.state.claim_event, request):
                 return
-            await dispatch(bot, event, request, dialog)
+            await dispatch(bot, event, request)
         except Exception as exc:
             report('request_dispatch_failed', exc)
         finally:
-            if inflight.get(request.session) is released:
-                inflight.pop(request.session).set()
+            inflight.discard(request.session)
 
-    async def dispatch(bot, event, request, dialog):
+    async def dispatch(bot, event, request):
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
         if mai is not None and command in _MAI_CONTROLS and not argument and isinstance(event, GroupMessageCreateEvent):
@@ -331,18 +403,13 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         if response is None and not continuing:
             from .availability import unavailable_reply
             response = unavailable_reply(command, text)
-        if ((chat is not None or mai is not None) and response is None and not continuing
-                and _chat_text(bot, event, request, dialog=dialog)
+        if (chat is not None and response is None and not continuing
+                and _chat_text(bot, event, request)
                 and not text.lstrip().startswith(('/', '／', 'sothis-qq:', '配对聊天'))
                 and command not in {'撤销别名', '取消', '退出', 'cancel'}
                 and not is_group_request(text)):
             try:
-                if mai is not None and (epoch := await mai.epoch(request)):
-                    # 只让麦麦自己限制并发。等模型回答时仍能用查卡等原有功能。
-                    inflight.pop(request.session).set()
-                    answer = await mai.answer(request, epoch, dialog=dialog)
-                    bot.on_group_sent = replies.record
-                elif chat is not None and _chat_text(bot, event, request) and chat.accepts(request):
+                if chat.accepts(request):
                     answer = await chat.handle(request)
                 else:
                     return

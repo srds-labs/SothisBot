@@ -1,4 +1,4 @@
-"""官方事件转换与入口去重；只持有有界内存，不记录消息正文。"""
+"""官方事件转换与入口去重；只持有一小时的事件标识，不记录消息正文。"""
 from collections import OrderedDict
 import time
 
@@ -53,19 +53,19 @@ def request_from_event(bot, event):
 
 
 class EventGate:
-    def __init__(self, *, clock=time.monotonic, limit=4096):
+    def __init__(self, *, clock=time.monotonic, limit=None):
         self.clock, self.limit = clock, limit
         self.seen = OrderedDict()
 
     def claim(self, request):
         now = self.clock()
-        for key in [key for key, expiry in self.seen.items() if expiry <= now]:
-            self.seen.pop(key, None)
+        while self.seen and next(iter(self.seen.values())) <= now:
+            self.seen.popitem(last=False)
         key = (*request.session, request.event_id)
         if not request.event_id or key in self.seen:
             return False
         # 不在任何 await 后登记，防止并发重复事件重复执行业务写入。
-        if len(self.seen) >= self.limit:
+        if self.limit is not None and len(self.seen) >= self.limit:
             return False
         self.seen[key] = now + 3600
         return True

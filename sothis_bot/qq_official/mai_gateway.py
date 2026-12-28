@@ -1,9 +1,7 @@
 """仅供本机麦麦使用的文本 Responses 网关，和原 QQ 聊天共用预留账本。"""
 import asyncio
-import hashlib
 import hmac
 import json
-import time
 
 from aiohttp import web
 
@@ -16,53 +14,51 @@ _FUNCTIONS = {'reply', 'wait', 'query_memory', 'query_person_profile', 'read_too
 _TYPES = {'user': 'input_text', 'assistant': 'output_text', 'system': 'input_text', 'developer': 'input_text'}
 
 
-def _text_input(items):
-    if not isinstance(items, list) or not items or len(items) > 256:
-        raise ValueError
-    for item in items:
-        kind = item.get('type', 'message')
-        if kind == 'message':
-            role = item['role']
-            content = item['content']
-            if role not in _TYPES:
-                raise ValueError
-            if isinstance(content, list):
-                if not content or len(content) > 256 or any(
-                    part.get('type') != _TYPES[role] or not isinstance(part.get('text'), str)
-                    for part in content
-                ):
-                    raise ValueError
-            elif not isinstance(content, str):
-                raise ValueError
-        elif kind == 'function_call':
-            if item.get('name') not in _FUNCTIONS or not isinstance(item.get('arguments'), str):
-                raise ValueError
-        elif kind == 'function_call_output':
-            if not isinstance(item.get('output'), str):
-                raise ValueError
-        else:
-            raise ValueError
-    return items
+class _InvalidHistory(ValueError):
+    """仅分类记录协议差异，不输出群聊、工具参数和模型响应。"""
 
 
-def _require_group_target(tools):
-    # 直接 @ 和引用追问已由 sothis.reply 绑定目标并移除 wait，不能覆盖它的留空约定。
-    if not any(tool['name'] == 'wait' for tool in tools):
+def _check_text(content, kind):
+    if isinstance(content, str):
         return
-    for tool in tools:
-        if tool['name'] != 'reply':
+    if not isinstance(content, list) or not content or any(
+        not isinstance(part, dict) or part.get('type') != kind or not isinstance(part.get('text'), str)
+        for part in content
+    ):
+        raise _InvalidHistory
+
+
+def _text_input(items):
+    if not isinstance(items, list):
+        raise _InvalidHistory
+    history = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise _InvalidHistory
+        kind = item.get('type', 'message')
+        if kind == 'reasoning':
+            # 麦麦会原样重放上轮输出。本机网关使用 store=False，不能用临时 ID 取回上轮推理项。
             continue
-        schema = tool['parameters']
-        props = schema.get('properties', {})
-        target = props.get('msg_id', {})
-        if target.get('type') != 'string':
-            continue
-        target = dict(target, minLength=1, description=(
-            '想接话时，填本群近 5 分钟内你要回应的真人发言的 msg_id。没有合适的消息就用 wait。'))
-        required = list(schema.get('required', []))
-        if 'msg_id' not in required:
-            required.append('msg_id')
-        tool['parameters'] = dict(schema, properties=dict(props, msg_id=target), required=required)
+        if kind == 'message':
+            role = item.get('role')
+            if role not in _TYPES:
+                raise _InvalidHistory
+            _check_text(item.get('content'), _TYPES[role])
+        elif kind in ('function_call', 'function_call_output'):
+            if not isinstance(item.get('call_id'), str) or not item['call_id']:
+                raise _InvalidHistory
+            if kind == 'function_call':
+                if item.get('name') not in _FUNCTIONS or not isinstance(item.get('arguments'), str):
+                    raise _InvalidHistory
+            else:
+                _check_text(item.get('output'), 'input_text')
+        else:
+            raise _InvalidHistory
+        # call_id 关联工具与结果，id 和 status 只属于上一条响应。
+        history.append({k: v for k, v in item.items() if k not in ('id', 'status')})
+    if not history:
+        raise _InvalidHistory
+    return history
 
 
 def prepare(data):
@@ -84,7 +80,6 @@ def prepare(data):
             tools.append(dict(type='function', name=tool['name'], description=tool.get('description', ''),
                               parameters=tool['parameters'], strict=False))
     if tools and data.get('tool_choice') != 'none':
-        _require_group_target(tools)
         body.update(tools=tools, parallel_tool_calls=False)
     if 'text' in data:
         fmt = data['text']['format']
@@ -92,10 +87,9 @@ def prepare(data):
             raise ValueError
         body['text'] = {'format': fmt}
     # UTF-8 字节加上各消息、分段、函数协议开销，额度过小时拒绝，不截断会话。
-    parts = sum(len(m['content']) for m in body['input'] if isinstance(m.get('content'), list))
+    parts = sum(len(value) for m in body['input'] for value in (m.get('content'), m.get('output'))
+                if isinstance(value, list))
     bound = len(json.dumps(body, ensure_ascii=False).encode()) + 2048 + 96 * (len(body['input']) + parts + len(tools))
-    if bound > 100_000:
-        raise ValueError
     return body, bound
 
 
@@ -106,10 +100,9 @@ class MaiGateway:
         self._auth = ('Bearer ' + token).encode()
         self.service, self.scope = service, scope
         self._runner = None
-        self._failed: dict[bytes, float] = {}
 
     async def start(self):
-        app = web.Application(client_max_size=160_000)
+        app = web.Application()
         app.router.add_post('/v1/responses', self._handle)
         self._runner = web.AppRunner(app, access_log=None, shutdown_timeout=3)
         await self._runner.setup()
@@ -128,21 +121,17 @@ class MaiGateway:
             data = await request.json()
             body, bound = prepare(data)
             alias = data['model']
-            fingerprint = hashlib.sha256(json.dumps([alias, body], sort_keys=True).encode()).digest()
-        except (ValueError, AttributeError, TypeError, KeyError, RecursionError):
+        except _InvalidHistory:
+            report('mai_invalid_history')
             raise web.HTTPBadRequest() from None
-        # 压缩与实时规划使用相同的模型。只阻止失败原请求立即重投，不保存聊天正文。
-        now = time.monotonic()
-        self._failed = {key: expiry for key, expiry in self._failed.items() if expiry > now}
-        if fingerprint in self._failed:
-            report('mai_duplicate_failure')
-            raise web.HTTPTooManyRequests()
+        except (ValueError, AttributeError, TypeError, KeyError, RecursionError):
+            report('mai_invalid_request')
+            raise web.HTTPBadRequest() from None
         try:
             return web.json_response(await self._forward(alias, body, bound))
         except web.HTTPException:
             raise
         except Exception as exc:
-            self._failed[fingerprint] = time.monotonic() + 60
             report('mai_output_limit' if isinstance(exc, _OutputLimit) else 'mai_gateway_failed')
             raise web.HTTPBadGateway() from None
 

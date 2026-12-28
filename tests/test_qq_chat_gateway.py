@@ -28,20 +28,20 @@ SUCCESS = {
 }
 
 
-def test_only_autonomous_plans_need_a_real_target_and_can_still_wait():
+def test_gateway_preserves_mai_target_rules_even_with_wait_available():
     reply = dict(type='function', name='reply', parameters={
         'type': 'object', 'required': ['chat_anlyze'],
         'properties': {'msg_id': {'type': 'string', 'description': '可留空'},
                        'chat_anlyze': {'type': 'string'}},
     })
     wait = dict(type='function', name='wait', parameters={'type': 'object'})
-    body, _ = mai.prepare(dict(ASK, tools=[reply, wait]))
+    required = dict(reply, parameters={**reply['parameters'], 'required': ['chat_anlyze', 'msg_id']})
+    body, _ = mai.prepare(dict(ASK, tools=[required, wait]))
     assert [t['name'] for t in body['tools']] == ['reply', 'wait']
     schema = body['tools'][0]['parameters']
     assert schema['required'] == ['chat_anlyze', 'msg_id']
-    assert schema['properties']['msg_id']['minLength'] == 1
-    assert '5 分钟' in schema['properties']['msg_id']['description']
-    direct, _ = mai.prepare(dict(ASK, tools=[reply]))
+    assert schema == required['parameters']
+    direct, _ = mai.prepare(dict(ASK, tools=[reply, wait]))
     assert direct['tools'][0]['parameters']['required'] == ['chat_anlyze']
     assert direct['tools'][0]['parameters']['properties']['msg_id'] == {'type': 'string', 'description': '可留空'}
 
@@ -109,7 +109,7 @@ def test_local_auth_scope_and_validity_all_required_before_reserving(tmp_path, m
     asyncio.run(check())
 
 
-def test_reject_unknown_models_media_oversized_context_and_paid_tools(tmp_path, monkeypatch):
+def test_reject_unknown_models_media_invalid_history_and_paid_tools(tmp_path, monkeypatch):
     async def check():
         async with gateway(tmp_path, monkeypatch) as (local, instance, sent):
             for patch in (
@@ -117,7 +117,9 @@ def test_reject_unknown_models_media_oversized_context_and_paid_tools(tmp_path, 
                 {'max_output_tokens': 15}, {'max_output_tokens': 1201.5}, {'input': []}, {'input': [None]},
                 {'input': [{'role': 'tool', 'content': 'text'}]},
                 {'input': [{'role': 'user', 'content': [{'type': 'input_image', 'image_url': 'synthetic'}]}]},
-                {'input': [{'role': 'user', 'content': 'x' * 100_000}]},
+                {'input': [{'type': 'reasoning', 'id': 'rs_only'}]},
+                {'input': [{'type': 'function_call_output', 'call_id': 'c1',
+                            'output': [{'type': 'input_image', 'image_url': 'synthetic'}]}]},
                 {'input': [{'type': 'function_call', 'name': 'unknown', 'arguments': '{}'}]},
                 {'input': [{'type': 'function_call_output', 'output': []}]},
                 {'tools': [{'type': 'web_search'}]}, {'text': {'format': {'type': 'other'}}},
@@ -125,6 +127,26 @@ def test_reject_unknown_models_media_oversized_context_and_paid_tools(tmp_path, 
                 response = await local.post(PATH, json=ASK | patch)
                 assert response.status_code == 400
             assert not sent and not instance.service.budget.path.exists()
+    asyncio.run(check())
+
+
+def test_native_query_memory_replay_and_large_text_context(tmp_path, monkeypatch):
+    async def check():
+        history = [{'role': 'user', 'content': '旧消息'}] * 257
+        parts = [{'type': 'input_text', 'text': '中文记忆' * 60}] * 257
+        call = {'type': 'function_call', 'call_id': 'c1', 'name': 'query_memory', 'arguments': '{}'}
+        result = {'type': 'function_call_output', 'call_id': 'c1', 'output': parts}
+        payload = dict(ASK, input=[*history, {'type': 'reasoning', 'id': 'rs_demo', 'summary': []},
+                                  dict(call, id='fc_demo', status='completed'), result])
+        async with gateway(tmp_path, monkeypatch, small=2_250_000) as (local, instance, sent):
+            assert (await local.post(PATH, json=payload)).status_code == 200
+            request, = sent
+            assert json.loads(request.content)['input'] == [*history, call, result]
+            row, = calls(instance.service.budget)
+            assert row[1] == 'small' and row[2] > 160_000
+            instance.service.budget.limits['small'] = 0
+            assert (await local.post(PATH, json=payload)).status_code == 429
+            assert len(sent) == 1
     asyncio.run(check())
 
 
@@ -159,11 +181,11 @@ def test_incomplete_summary_does_not_pause_chat_or_learning(tmp_path, monkeypatc
             new_turn = dict(summary, input=[{'role': 'user', 'content': '下一轮普通群聊'}])
             assert (await local.post(PATH, json=new_turn)).status_code == 200
             assert (await local.post(PATH, json=dict(summary, model='sothis-mini'))).status_code == 200
-            assert (await local.post(PATH, json=summary)).status_code == 429
-            assert len(sent) == 3
-            assert [r[4] for r in calls(instance.service.budget)] == [1200, 40, 40]
+            assert (await local.post(PATH, json=summary)).status_code == 200
+            assert len(sent) == 4
+            assert [r[4] for r in calls(instance.service.budget)] == [1200, 40, 40, 40]
             log = capsys.readouterr().out
-            assert 'mai_output_limit' in log and 'mai_duplicate_failure' in log
+            assert 'mai_output_limit' in log and 'mai_duplicate_failure' not in log
             assert ASK['input'][0]['content'] not in log
     asyncio.run(check())
 
@@ -315,12 +337,14 @@ def test_no_retry_or_sensitive_error_disclosure(tmp_path, monkeypatch, caplog, r
     async def check():
         async with gateway(tmp_path, monkeypatch, result=result) as (local, instance, sent):
             first = await local.post(PATH, json=ASK)
-            second = await local.post(PATH, json=ASK)
-            assert (first.status_code, second.status_code) == (502, 429)
             assert len(sent) == 1
+            second = await local.post(PATH, json=ASK)
+            assert (first.status_code, second.status_code) == (502, 502)
+            assert len(sent) == 2
             for secret in ('upstream-error', UPSTREAM, LOCAL, '合成群聊内容'):
                 assert secret not in first.text + second.text + caplog.text
-            record, = calls(instance.service.budget)
+            record, repeated = calls(instance.service.budget)
+            assert repeated == record
             assert record[:2] == (mai.SOL, 'large') and record[2] > 128
             assert record[3:] == ((100, 40, 15, 571_500) if settled else (None,) * 4)
     asyncio.run(check())

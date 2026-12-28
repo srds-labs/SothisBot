@@ -8,6 +8,7 @@ import time
 from maibot_sdk import HookHandler, MaiBotPlugin
 
 
+_REPLY_LIFETIME = 3600  # 与桥接器的 QQ 群原消息回复窗口一致。
 _RUN = re.compile(r'[一-鿿]{2,}|[a-zA-Z]{2,12}')
 _COMMON = frozenset('自己 我们 你们 他们 这个 那个 现在 已经 怎么 什么 还是 如果 就是 但是 所以 时候 可以 '
                     '这样 那样 这种 那种 因为 这个时候 你的 我的 他的 不是 只是 一个 有点 真的 感觉 其实 '
@@ -64,32 +65,29 @@ def _echo_source(message, history):
     return None
 
 
-def _direct_tools(tools):
-    """明确 @ 已有唯一目标，保留记忆查询，省掉等待和重新选择消息的步骤。"""
-    updated = []
-    for tool in tools:
+def _reply_tools(tools, direct):
+    """只调整 QQ 回复所需的目标，保留麦麦原有的决策工具、参数和分析方式。"""
+    for index, tool in enumerate(tools):
         func = tool.get('function', {})
-        if func.get('name') == 'wait':
+        if func.get('name') != 'reply':
             continue
-        if func.get('name') == 'reply':
-            schema = func.get('parameters', {})
-            props = dict(schema.get('properties', {}))
-            if 'chat_anlyze' not in props or 'msg_id' not in props or 'msg_id' in schema.get('required', []):
-                return None
-            # Sothis 的 QQ 桥只接收文字和引用，不发送附件或额外的 @ 段。
-            for key in ('attach_pic', 'attach_emoji', 'attach_at', 'attach_voice'):
-                if key not in schema.get('required', []):
-                    props.pop(key, None)
-            # 1.5.0 在 after_response 后按 schema 过滤参数，必须保留插件补填的 msg_id。
-            props['msg_id'] = {**props['msg_id'], 'description': '请留空，系统自动关联这次 @ 的消息。'}
-            props['chat_anlyze'] = {
-                **props['chat_anlyze'],
-                'description': '用一句短话概括本条提问和必要事实，复杂问题才展开。不要复述历史或消息 ID。',
-            }
-            func = {**func, 'parameters': {**schema, 'properties': props}}
-            tool = {**tool, 'function': func}
-        updated.append(tool)
-    return updated if any(t.get('function', {}).get('name') == 'reply' for t in updated) else None
+        schema = func.get('parameters', {})
+        props = dict(schema.get('properties', {}))
+        target = props.get('msg_id', {})
+        if target.get('type') != 'string':
+            return None
+        required = list(schema.get('required', []))
+        if direct and 'msg_id' not in required:
+            props['msg_id'] = dict(target, description='回复本次 @ 可留空，回复其他消息需指定该条 msg_id。')
+        else:
+            props['msg_id'] = dict(target, minLength=1, description='填本群近 60 分钟内要回应的真人发言的 msg_id。')
+            if 'msg_id' not in required:
+                required.append('msg_id')
+        updated = list(tools)
+        parameters = dict(schema, properties=props, required=required)
+        updated[index] = dict(tool, function=dict(func, parameters=parameters))
+        return updated
+    return None
 
 
 def _compact_past_replies(items, before):
@@ -138,23 +136,31 @@ class Mention:
     bound: bool = False
 
     def identity(self):
-        return (f'本次 @ 你的「{self.owner}」已经由 Sothis 核对过 QQ 账号，确实是你的主人本人。'
-                '如果之前说他冒充，那是你认错了。问起身份就自然地认出他，平时照常聊天，不必提核验过程。')
+        return f'这条消息的发言人「{self.owner}」是你的主人本人。'
 
 
 class SothisReply(MaiBotPlugin):
     async def on_load(self):
+        self._latest = {}
         self._mentions = {}
         self._planning = {}
         self._recent = OrderedDict()
 
     async def on_unload(self):
+        self._latest.clear()
         self._mentions.clear()
         self._planning.clear()
         self._recent.clear()
 
     async def on_config_update(self, scope, config_data, version):
         pass
+
+    def _active(self, session):
+        now = time.time()
+        mentions = self._mentions.get(session, {})
+        for event in [key for key, target in mentions.items() if target.expires <= now]:
+            del mentions[event]
+        return mentions
 
     @HookHandler('chat.receive.after_process', name='sothis_mention')
     async def record_mention(self, message, **kwargs):
@@ -165,6 +171,7 @@ class SothisReply(MaiBotPlugin):
         if (message.get('platform') != 'sothis' or not session or not isinstance(event, str)
                 or not re.fullmatch('[0-9a-f]{64}', event)):
             return {'action': 'continue'}
+        self._latest[session] = event
         if extra.get('at_bot') is False:
             source = _echo_source(message, self._history(session))
             if source:
@@ -175,54 +182,60 @@ class SothisReply(MaiBotPlugin):
         if extra.get('at_bot') is True:
             stamp = float(message['timestamp'])
             now = time.time()
-            for key, target in list(self._mentions.items()):
-                if target.expires <= now:
-                    self._mentions.pop(key, None)
-                    self._planning.pop(key, None)
-            # 和 MaiTransport 的等待窗口一致。新问题不能继承旧规划。
-            if now - 55 < stamp <= now:
-                self._planning.pop(session, None)
+            if now - _REPLY_LIFETIME < stamp <= now:
                 owner = extra.get('sothis_owner_name')
                 if not (isinstance(owner, str) and 1 <= len(owner) <= 32 and owner.isprintable()
                         and owner == owner.strip()):
                     owner = ''
-                self._mentions[session] = Mention(event, datetime.fromtimestamp(stamp).isoformat(), stamp + 55, owner)
+                # 同群新问题不替换旧问题，也不改变已经交给规划器的目标。
+                mentions = self._active(session)
+                mentions.setdefault(event, Mention(event, datetime.fromtimestamp(stamp).isoformat(),
+                                                   stamp + _REPLY_LIFETIME, owner))
+                self._mentions[session] = mentions
         return {'action': 'continue'}
 
     @HookHandler('maisaka.planner.before_request', name='sothis_plan')
     async def plan(self, session_id, items, **kwargs):
         # 1.5.0 的 UserMessageItem 保留入站时间戳。只绑定确实看到了这次 @ 的规划。
+        if session_id not in self._latest:
+            return {'action': 'continue'}
         self._planning.pop(session_id, None)
-        target = self._mentions.get(session_id)
-        if not target or target.bound or target.expires <= time.time():
-            return {'action': 'continue'}
-        matches = [i for i, item in enumerate(items) if item.get('item_type') == 'UserMessageItem'
-                   and item.get('meta', {}).get('timestamp') == target.timestamp]
-        if len(matches) != 1:
-            return {'action': 'continue'}
-        self._planning[session_id] = target
-        # 只在当前请求副本里标记目标，不改聊天正文、日常观察或其他会话。
+        positions = {}
+        for i, item in enumerate(items):
+            if item.get('item_type') == 'UserMessageItem':
+                positions.setdefault(item.get('meta', {}).get('timestamp'), []).append(i)
+        pending = [m for m in self._active(session_id).values() if not m.bound and m.timestamp in positions]
+        # 时间提示也会以 UserMessageItem 出现，只按真实入站事件认定最新发言。
+        # 有多条未答的 @、时间重合或后面有人接话时，让麦麦显式选择消息。
+        target = pending[0] if len(pending) == 1 else None
+        if target and (target.event != self._latest[session_id] or len(positions[target.timestamp]) != 1):
+            target = None
+        if target:
+            self._planning[session_id] = target
         updated = list(items)
-        tools = _direct_tools(kwargs.get('tool_definitions') or [])
+        tools = _reply_tools(kwargs.get('tool_definitions') or [], direct=bool(target))
         if tools is not None:
             kwargs['tool_definitions'] = tools
-            _compact_past_replies(updated, matches[0])
-            item = updated[matches[0]]
-            note = '【本条是群友直接 @ 你的消息，请用 reply 回答本条。系统已关联目标，无需填写 msg_id。】'
-            updated[matches[0]] = {**item, 'parts': [*item.get('parts', []), {'type': 'text', 'text': '\n' + note}]}
-        if target.owner:
-            index = next((i for i, item in enumerate(items) if item.get('item_type') == 'SystemMessageItem'), matches[0])
+            if target:
+                index = positions[target.timestamp][0]
+                _compact_past_replies(updated, index)
+                item = updated[index]
+                note = {'type': 'text', 'text': '\n【本条是群友直接 @ 你的消息。】'}
+                updated[index] = {**item, 'parts': [*item.get('parts', []), note]}
+        if target and target.owner:
+            index = next((i for i, item in enumerate(items) if item.get('item_type') == 'SystemMessageItem'),
+                         positions[target.timestamp][0])
             item = updated[index]
             parts = [*item.get('parts', []), {'type': 'text', 'text': '\n' + target.identity()}]
             updated[index] = {**item, 'parts': parts}
-        if target.owner or tools is not None:
+        if (target and target.owner) or tools is not None:
             return {'action': 'continue', 'modified_kwargs': {**kwargs, 'session_id': session_id, 'items': updated}}
         return {'action': 'continue'}
 
     @HookHandler('maisaka.planner.after_response', name='sothis_bind_target')
     async def bind_target(self, session_id, output_items, **kwargs):
         target = self._planning.pop(session_id, None)
-        if not target or target.expires <= time.time() or target is not self._mentions.get(session_id):
+        if not target or target is not self._active(session_id).get(target.event):
             return {'action': 'continue'}
         for index, item in enumerate(output_items):
             call = item.get('tool_call') or {}
@@ -230,10 +243,14 @@ class SothisReply(MaiBotPlugin):
                 continue
             # reply 的 msg_id 可省略。只补缺失值，不覆盖明确目标，也不改 wait 等决策。
             # 目标只能绑定一次，回复器后续仍需按原始消息 ID 取身份。
-            target.bound = True
             args = call.get('args')
-            if not isinstance(args, dict) or str(args.get('msg_id') or '').strip():
+            if not isinstance(args, dict):
                 break
+            explicit = str(args.get('msg_id') or '').strip()
+            if explicit:
+                target.bound = explicit == target.event
+                break
+            target.bound = True
             updated = list(output_items)
             updated[index] = {**item, 'tool_call': {**call, 'args': {**args, 'msg_id': target.event}}}
             return {'action': 'continue', 'modified_kwargs': {
@@ -243,14 +260,13 @@ class SothisReply(MaiBotPlugin):
 
     @HookHandler('maisaka.replyer.before_request', name='sothis_identity')
     async def identify(self, session_id, reply_message_id, extra_prompt='', **kwargs):
-        target = self._mentions.get(session_id)
-        if not target or target.event != reply_message_id or target.expires <= time.time():
+        target = self._active(session_id).get(reply_message_id)
+        if not target:
             return {'action': 'continue'}
         notes = [extra_prompt]
         if target.owner:
             notes.append(target.identity())
         if isinstance(kwargs.get('match_text'), str):
-            notes.append('先接这句话的意思。语义和语气都合适才用梗，拿不准就用自己的话说。')
             repeated = _overused(self._history(session_id), kwargs['match_text'])
             if repeated:
                 notes.append('最近说多了的片段「' + '」「'.join(repeated) +
@@ -269,11 +285,12 @@ class SothisReply(MaiBotPlugin):
         # 显示引用由模型自由选择，不能用它代替平台的被动回复凭证。
         info = message['message_info']
         extra = dict(info.get('additional_config') or {})
-        extra['sothis_reply_to'] = message.get('reply_to')
         session = message.get('session_id')
-        target = self._mentions.get(session)
-        if target and target.event == message.get('reply_to'):
-            self._mentions.pop(session, None)
+        # MaiBot 转换到 maim_message 时不携带 is_command，在此清掉指令的 QQ 路由。
+        event = None if message.get('is_command') else message.get('reply_to')
+        extra['sothis_reply_to'] = event
+        target = self._active(session).pop(event, None) if isinstance(event, str) else None
+        if target and self._planning.get(session) is target:
             self._planning.pop(session, None)
         tagged = {**message, 'message_info': {**info, 'additional_config': extra}}
         return {'action': 'continue', 'modified_kwargs': {**kwargs, 'message': tagged}}
@@ -309,11 +326,10 @@ class SothisReply(MaiBotPlugin):
 
     @HookHandler('expression.select.before_select', name='sothis_expression_context')
     async def select_style(self, chat_id, **kwargs):
-        target = self._mentions.get(chat_id)
         reply = kwargs.get('reply_message') or {}
+        target = self._active(chat_id).get(reply.get('message_id'))
         choices = kwargs.get('candidates')
-        if (not target or target.expires <= time.time() or kwargs.get('session_id') != chat_id
-                or reply.get('message_id') != target.event or not isinstance(choices, list) or not choices):
+        if (not target or kwargs.get('session_id') != chat_id or not isinstance(choices, list) or not choices):
             return {'action': 'continue'}
         history = self._history(chat_id)
         used_ids = {i for _, _, _, ids in history for i in ids}

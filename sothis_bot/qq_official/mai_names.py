@@ -50,7 +50,7 @@ class MaiNames:
             raise ValueError
         if not self.path.exists():
             return {}
-        if not self.path.is_file() or self.path.stat().st_size > 1024 * 1024:
+        if not self.path.is_file():
             raise ValueError
         names = json.loads(self.path.read_bytes())
         if not isinstance(names, dict) or any(not _ID.fullmatch(k) or not isinstance(v, str)
@@ -62,8 +62,6 @@ class MaiNames:
         if self._names.get(key) == name:
             return
         updated = {**self._names, key: name}
-        if len(updated) > 4096:
-            return
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         stream = NamedTemporaryFile(dir=self.path.parent, delete=False)
         temp = Path(stream.name)
@@ -82,8 +80,6 @@ class MaiNames:
             self._votes.popitem(last=False)
         key = target, name
         if key not in self._votes:
-            if len(self._votes) >= 512:
-                self._votes.popitem(last=False)
             self._votes[key] = user, now + 7 * 86400
         elif self._votes[key][0] != user:
             self._save(target, name)

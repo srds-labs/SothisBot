@@ -3,6 +3,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 import time
 
+REPLY_LIFETIME = 3600
+
 
 def _id(value):
     return value if isinstance(value, str) and 0 < len(value) <= 256 else ''
@@ -60,13 +62,14 @@ class ReplyIndex:
         def get(obj, key):
             return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
 
+        now = time.monotonic()
+        while self.sent and next(iter(self.sent.values())) <= now:
+            self.sent.popitem(last=False)
         for kind, value in (('index', get(get(receipt, 'ext_info'), 'ref_idx')), ('id', get(receipt, 'id'))):
             if _id(value):
                 key = (group, kind, value)
-                self.sent[key] = time.monotonic() + 3600
+                self.sent[key] = now + REPLY_LIFETIME
                 self.sent.move_to_end(key)
-        while len(self.sent) > 4096:
-            self.sent.popitem(last=False)
 
     def dialog(self, bot, event):
         quote = getattr(event, '_sothis_quote', None) or Quote()

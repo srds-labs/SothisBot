@@ -1,0 +1,29 @@
+[Unit]
+Description=Sothis - local BGE embeddings for MaiBot
+Before=sothis-mai.service
+
+[Service]
+Type=simple
+User=xyk
+WorkingDirectory=/home/xyk/sothis-embedding
+ExecStart=/home/xyk/sothis-embedding/.venv/bin/python -I -B embedding_server.py model /home/xyk/sothis-mai/instance/gateway.json
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false HF_HUB_OFFLINE=1
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/xyk/sothis-embedding /home/xyk/sothis-mai/instance/gateway.json
+ProtectSystem=strict
+PrivateDevices=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

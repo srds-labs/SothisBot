@@ -1,6 +1,5 @@
 """仅在回环接口与独立的麦麦实例交换纯文本；此模块没有 QQ 发送权限。"""
 import asyncio
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 import contextvars
 import json
@@ -9,13 +8,11 @@ import time
 
 import aiohttp
 
+from .mai_replies import REPLY_LIFETIME
 from .preview import report
 
 
 _BASE = 'ws://127.0.0.1:18811/maim'
-_REPLY_TIMEOUT = 55
-_OBSERVE_SECONDS = 300
-_OBSERVE_LIMIT = 1024
 _Reply = Callable[[str], Awaitable[None]]
 _RECONNECT = 3
 _DIGEST = re.compile('[0-9a-f]{64}')
@@ -61,7 +58,7 @@ class MaiTransport:
         self.connection_epoch = 0
         self._writing = asyncio.Lock()
         self._pending: dict[tuple[str, str], asyncio.Future] = {}
-        self._observed: OrderedDict[tuple[str, str], tuple[_Reply, asyncio.TimerHandle]] = OrderedDict()
+        self._observed: dict[tuple[str, str], tuple[_Reply, asyncio.TimerHandle]] = {}
         self._deliveries: set[asyncio.Task] = set()
 
     @property
@@ -88,7 +85,7 @@ class MaiTransport:
             while True:
                 try:
                     async with session.ws_connect(
-                        self._url, headers=self._headers, heartbeat=20, max_msg_size=65536,
+                        self._url, headers=self._headers, heartbeat=20,
                     ) as ws:
                         self.connection_epoch += 1
                         self._socket = ws
@@ -126,7 +123,8 @@ class MaiTransport:
             group = info['group_info']['group_id']
             # 只信任麦麦发送钩子保留的原始回复对象。模型选择的显示引用不作路由依据。
             target = info['additional_config']['sothis_reply_to']
-            if (info['platform'] != 'sothis' or info['user_info']['user_id'] != 'sothis'
+            if (item.get('is_command') or info.get('is_command') or info['additional_config'].get('is_command')
+                    or info['platform'] != 'sothis' or info['user_info']['user_id'] != 'sothis'
                     or not isinstance(group, str) or not isinstance(target, str)):
                 return
             key = group, target
@@ -138,7 +136,8 @@ class MaiTransport:
                 return
             parts = []
             for part in segments['data']:
-                if part['type'] == 'reply':
+                # 引用、@ 和媒体没有发送权限。仅提取纯文字，纯媒体不消耗回复机会。
+                if part['type'] in {'reply', 'at', 'image', 'emoji', 'voice', 'video', 'file', 'face'}:
                     continue
                 if part['type'] != 'text' or not isinstance(part['data'], str):
                     return
@@ -149,7 +148,7 @@ class MaiTransport:
             if future is not None:
                 future.set_result(text)
             else:
-                # 普通发言不等待模型。只在麦麦明确选中时消耗一次机会，慢速 QQ 请求不阻塞收包。
+                # 只在麦麦明确选中时消耗一次机会，慢速 QQ 请求不阻塞收包。
                 callback, timer = self._observed.pop(key)
                 timer.cancel()
                 task = asyncio.create_task(self._deliver(callback, text))
@@ -163,25 +162,22 @@ class MaiTransport:
                      on_reply: _Reply | None = None) -> str | None:
         key = group, event_id
         if (not self.connected or not all(_DIGEST.fullmatch(v) for v in (group, user, event_id))
-                or key in self._pending or key in self._observed or not text.strip() or len(text) > 2000):
+                or key in self._pending or key in self._observed or not text.strip()):
             return None
         socket = self._socket
         future = None
-        if mention:
+        if mention and on_reply is None:
             future = asyncio.get_running_loop().create_future()
             self._pending[key] = future
         try:
-            async with asyncio.timeout(_REPLY_TIMEOUT):
-                async with asyncio.timeout(0.5), self._writing:
+            async with asyncio.timeout(REPLY_LIFETIME):
+                async with self._writing:
                     if socket is not self._socket or key in self._observed or self._pending.get(key) is not future:
                         return None
                     timer = None
-                    if not mention and on_reply is not None:
-                        if len(self._observed) >= _OBSERVE_LIMIT:
-                            _, (_, oldest) = self._observed.popitem(last=False)
-                            oldest.cancel()
+                    if on_reply is not None:
                         timer = asyncio.get_running_loop().call_later(
-                            _OBSERVE_SECONDS, self._observed.pop, key, None, context=contextvars.Context())
+                            REPLY_LIFETIME, self._observed.pop, key, None, context=contextvars.Context())
                         self._observed[key] = (on_reply, timer)
                     try:
                         await socket.send_json(_message(group, user, event_id, text, mention, nickname, display_name))
