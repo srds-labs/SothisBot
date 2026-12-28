@@ -155,8 +155,40 @@ def test_mai_replies_within_hour_in_order_without_clipping_or_replaying(tmp_path
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('question,answer', [
+    ('给个排名', '我会这么排\n1. 甲\n2. 乙\n3. 丙\n4. 丁\n5. 戊\n前两个差距不大'),
+    ('说说区别', '这是同一个结论的前半段\n后面还有具体理由和例子，应该放在一起读'),
+    ('选哪个', '我会选第二个\n因为离家近啊'),
+    ('列两个名字', '小雨\n小晴'),
+    ('怎么走', '1、往前走\n2、左转啊'),
+    ('吃什么', '- 苹果\n- 面包'),
+    ('明天几点', '时间：八点\n地点：楼下'),
+    ('这局咋样', '一打三\n也得看对手\n不能只数人头'),
+    ('举个例子', '比如说：\n你今晚来吗？'),
+    ('短一点', '好啊，等一下。马上来\nA&B\n三\n四\n五\n六'),
+])
+def test_mai_keeps_formatted_answers_together(tmp_path, question, answer):
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = dict(id='sent')
+        mai.transport.submit.return_value = answer
+        await handle(client, event('group_at', text=question, id='formatted'))
+        client.send_to_group.assert_awaited_once()
+        assert client.send_to_group.await_args.kwargs['message'].extract_plain_text() == answer
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('kind', ['group', 'group_at'])
-def test_mai_sends_natural_lines_with_separate_receipts_and_packs_overflow(tmp_path, kind):
+@pytest.mark.parametrize('answer,expected', [
+    ('我到了\n你在哪呢', ['我到了', '你在哪呢']),
+    ('好啊\n对了你带卡了吗？', ['好啊', '对了你带卡了吗？']),
+    # 必须分页的长文保留五个回执，最后两行放在同一页。
+    ('\n'.join(['甲' * 1450, 'A&B' * 210, '三' * 1450, '四' * 1450, '五' * 400, '六']),
+     ['甲' * 1450, 'A&B' * 210, '三' * 1450, '四' * 1450, '五' * 400 + '\n六']),
+], ids=['follow-up', 'aside', 'long-list'])
+def test_mai_sends_natural_lines_with_separate_receipts_and_packs_overflow(tmp_path, kind, answer, expected):
     async def run():
         mai, handle, client = make(tmp_path)
         await enroll(mai, handle, client, 'g')
@@ -166,12 +198,11 @@ def test_mai_sends_natural_lines_with_separate_receipts_and_packs_overflow(tmp_p
         mai.transport.submit.return_value = None
         await handle(client, event(kind, id='natural', text='怎么样'))
         reply = mai.transport.submit.await_args.kwargs['on_reply']
-        await reply('好啊，等一下。马上来\nA&B\n三\n四\n五\n六')
+        await reply(answer)
         calls = [c.kwargs for c in client.send_to_group.await_args_list]
-        assert [(c['msg_id'], c['msg_seq']) for c in calls] == [('natural', i) for i in range(1, 6)]
-        assert [c['message'].extract_plain_text() for c in calls] == [
-            '好啊，等一下。马上来', 'A&B', '三', '四', '五\n六']
-        for i in (0, 4):
+        assert [(c['msg_id'], c['msg_seq']) for c in calls] == [('natural', i) for i in range(1, len(expected) + 1)]
+        assert [c['message'].extract_plain_text() for c in calls] == expected
+        for i in (0, len(expected) - 1):
             await sdk_handle(handle, client, quoted_message('真的？', index=f'r{i}', id=f'quote{i}'))
             assert mai.transport.submit.await_args.kwargs['mention']
     asyncio.run(run())

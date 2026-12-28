@@ -1,5 +1,6 @@
 """事件绑定的查询与媒体回复；不启动旧入口后台采集，也不继承旧管理权限。"""
 from dataclasses import replace
+import re
 from weakref import WeakValueDictionary
 
 from .output_templates import present
@@ -87,6 +88,23 @@ def _chat_output(text):
     return str(text).replace('&', '&amp;').replace('<', '<\u200b').replace('@everyone', '@\u200beveryone')
 
 
+def _mai_chat_break(question: str, text: str) -> int:
+    """换行默认只是排版，仅在两句短闲聊中识别独立的追问或补话。"""
+    first, sep, second = text.partition('\n')
+    if not sep or '\n' in second or not first or not second or max(len(first), len(second)) > 16:
+        return 0
+    if re.search(r'列表|列出|列举|列个|列两|列一下|清单|排[名行序]|步骤|对比|分点|一览|表格', question):
+        return 0
+    if (re.search(r'[:：、；;|•\x60#]|^\s*(?:[-*+>·①-⑳]|[（(]?[0-9一二三四五六七八九十]+[.．)）])', text, re.M)
+            or first.endswith(('，', ',', '…')) or second[0].isspace()
+            or second.startswith(('因为', '所以', '但是', '不过', '而且', '也就是', '比如', '例如', '如果', '要是'))):
+        return 0
+    if (second.endswith(('？', '?', '！', '!', '吗', '呢', '啊', '呀', '嘛'))
+            or second.startswith(('对了', '话说', '等等', '诶'))):
+        return len(first)
+    return 0
+
+
 def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None, mai=None):
     from .mai_mute import MaiMute
     replies = ReplyIndex()
@@ -153,6 +171,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         if not slots:
             report('mai_auto_reply_expired')
             return
+        chat_break = _mai_chat_break(request.text, text) if slots > 1 else 0
         for remaining in reversed(range(slots)):
             if (await mai.epoch(request) != epoch or not allowed(event)
                     or not pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME)):
@@ -163,9 +182,14 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             # SDK 逐段解码，不能从 &amp; 中间切开。
             if len(text) > size and (amp := text.rfind('&', size - 4, size)) >= 0:
                 size = amp
-            # 按麦麦主动写的换行分气泡。给后文留足空间，避免短行耗尽次数后还要发“继续”。
-            line = text.find('\n', 0, size + 1)
-            if remaining and 0 < line and len(text) - line - 1 <= remaining * TEXT_CHARS:
+            # 长文必须分页时，尽量装满整行。不能为了换行挤掉原本能发完的内容。
+            line = chat_break
+            chat_break = 0
+            if remaining and len(text) > size:
+                line = text.rfind('\n', 0, size + 1)
+                if len(text) - line - 1 > remaining * TEXT_CHARS:
+                    line = 0
+            if line > 0:
                 payload, text = text[:line], text[line + 1:]
             else:
                 payload, text = text[:size], text[size:].lstrip('\n')
