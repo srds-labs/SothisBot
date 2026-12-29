@@ -6,7 +6,6 @@ import hashlib
 import json
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -47,7 +46,7 @@ def test_gateway_preserves_mai_target_rules_even_with_wait_available():
     assert direct['tools'][0]['parameters']['properties']['msg_id'] == {'type': 'string', 'description': '可留空'}
 
 
-def test_native_search_round_trip_no_paid_tools_or_credential_forwarding(tmp_path, monkeypatch):
+def test_native_search_round_trip_only_billed_via_isolated_request(tmp_path, monkeypatch):
     from deploy.maibot.configure_search import configure_search, SERVICE
 
     async def check():
@@ -64,8 +63,6 @@ def test_native_search_round_trip_no_paid_tools_or_credential_forwarding(tmp_pat
         auth = {'x-api-key': config['api_key']}
         answer = dict(type='function_call', name='web_search', arguments='{"query":"公开问题"}', call_id='q1')
         response = dict(SUCCESS, output=[answer])
-        mock = AsyncMock(return_value=[dict(title='公开资料', url='https://example.org', highlights=['摘要'])])
-        monkeypatch.setattr(mai.mai_search, 'search', mock)
         async with gateway(tmp_path, monkeypatch, result=response) as (local, instance, sent):
             tools = [dict(type='function', name=n, parameters={'type': 'object'})
                      for n in ['web_search', 'web_fetch', 'run_command', 'reply']]
@@ -77,24 +74,54 @@ def test_native_search_round_trip_no_paid_tools_or_credential_forwarding(tmp_pat
             query = dict(query='公开问题', numResults=3, type='auto', contents={'highlights': True})
             assert (await local.post('/v1/search', json=query)).status_code == 401
             assert (await local.post('/v1/contents', headers=auth, json=query)).status_code == 404
+            assert (await local.post('/v1/search', headers=auth, json=query)).status_code == 402
+            assert len(sent) == 1
+            budget = instance.service.budget
+            budget.clock = lambda: 1_000
+            budget.grant_path = tmp_path / 'grant.json'
+            budget.grant_path.write_text(json.dumps(dict(
+                project_sha256=hashlib.sha256(b'proj_synthetic').hexdigest(), start_utc='1970-01-01',
+                expires_at='1970-01-04T00:00:00Z', limit_cents=50)))
+            budget.grant_path.chmod(0o600)
+            response.update(search_data())
             result = await local.post('/v1/search', headers=auth, json=query)
             assert result.status_code == 200 and result.json()['results'][0]['title'] == '公开资料'
-            mock.assert_awaited_once_with('公开问题', 3)
+            search = json.loads(sent[1].content)
+            assert search['model'] == mai.MINI and search['input'] == '公开问题'
+            assert search['tools'] == [dict(type='web_search', search_context_size='low', external_web_access=True)]
+            assert search['max_tool_calls'] == 1 and search['tool_choice'] == 'required'
+            assert not search['store'] and '合成群聊内容' not in str(search)
+            assert str(sent[1].url) == 'https://api.openai.com/v1/responses'
+            assert 'x-api-key' not in sent[1].headers
+            assert calls(budget)[1][1] == 'web_search' and calls(budget)[1][-1] == 10_244_875
             response.update(SUCCESS)
             history = [*ASK['input'], answer, dict(type='function_call_output', call_id='q1', output=result.text)]
             assert (await local.post(PATH, json=dict(ASK, input=history, tools=tools))).status_code == 200
-            assert len(calls(instance.service.budget)) == 2
+            assert len(calls(instance.service.budget)) == 3
             assert json.loads(sent[-1].content)['input'] == history
             assert all(config['api_key'].encode() not in request.content for request in sent)
-            mock.side_effect = mai.mai_search.RateLimited
+            def rejected(request):
+                sent.append(request)
+                return httpx.Response(429)
+
+            def timeout(request):
+                sent.append(request)
+                raise TimeoutError
+
+            client = instance.service.client
+            transport = client._transport
+            client._transport = httpx.MockTransport(rejected)
             assert (await local.post('/v1/search', headers=auth, json=query)).status_code == 429
-            mock.side_effect = TimeoutError
-            assert (await local.post('/v1/search', headers=auth, json=query)).status_code == 502
+            assert calls(budget)[-1][-1] == 0
+            client._transport = httpx.MockTransport(timeout)
+            assert (await local.post('/v1/search', headers=auth, json=query)).status_code == 504
+            assert calls(budget)[-1][-1] is None
+            client._transport = transport
             assert (await local.post(PATH, json=ASK)).status_code == 200
             group, = instance.scope.listing()['groups']
             instance.scope.change('pause', group['id'], group['revision'])
             assert (await local.post('/v1/search', headers=auth, json=query)).status_code == 503
-            assert mock.await_count == 3
+            assert len(sent) == 6
     asyncio.run(check())
 
 
@@ -103,18 +130,24 @@ def test_search_keyword_and_source_boundaries():
                   '１２３４５６７８', 'Bearer synthetic', 'sk-synthetic', 'a' * 181, None):
         with pytest.raises(ValueError):
             mai.mai_search.search_terms(value)
-    text = ('Title: 例一\nURL: https://example.org/a\nPublished: 2026-01-01T00:00:00Z\nHighlights:\n正文\n'
-            'Title: 不可信\nURL: file:///tmp/demo\nHighlights:\n内容\n'
-            'Title: 例二\nURL: https://example.org/b\nHighlights:\n更多')
-    data = json.dumps(dict(id=1, result=dict(content=[dict(type='text', text=text)])))
-    for body in [data, 'event: message\ndata: ' + data + '\n\n']:
-        first, second = mai.mai_search.results(body, 3)
-        assert first['publishedDate'] == '2026-01-01' and first['highlights'] == ['正文']
-        assert second['title'] == '例二' and second['publishedDate'] is None
-    with pytest.raises(mai.mai_search.RateLimited):
-        mai.mai_search.results('{"id":1,"result":{"isError":true,"_meta":{"ai.exa/rateLimited":true}}}', 3)
-    with pytest.raises(ValueError):
-        mai.mai_search.results('{"id":1,"error":{"message":"fail"}}', 3)
+    first, second = mai.mai_search.results(search_data(), 3)
+    assert first['title'] == '公开资料' and first['highlights'] == ['正文']
+    assert second['url'] == 'https://example.org/b' and second['highlights'] == ['更多']
+    assert len(mai.mai_search.results(search_data(), 1)) == 1
+    for data in (SUCCESS, search_data() | {'status': 'incomplete'}):
+        with pytest.raises(ValueError):
+            mai.mai_search.results(data, 3)
+
+
+def search_data():
+    def cite(url, start):
+        return dict(type='url_citation', url=url, title='公开资料', start_index=start, end_index=start+3)
+    part = dict(type='output_text', text='正文[1]更多[2]', annotations=[
+        cite('file:///tmp/demo', 2), cite('https://abc:pass@example.org', 2),
+        cite('https://example.org/a', 2), cite('https://example.org/b', 7),
+        cite('https://example.org/a', 7)])
+    return dict(SUCCESS, output=[dict(type='web_search_call', status='completed'),
+                                 dict(type='message', role='assistant', content=[part])])
 
 
 def calls(budget):

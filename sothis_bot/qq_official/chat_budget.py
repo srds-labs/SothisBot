@@ -13,6 +13,10 @@ _DAY = 86_400
 _CROSSOVER = 120  # 覆盖单次请求超时，临近 UTC 零点时同时预留次日额度。
 _LIMITS = {'large': 250_000, 'small': 2_500_000}
 _MINI = 'gpt-5.4-mini-2026-03-17'
+SEARCH_MODEL = _MINI
+SEARCH_OUTPUT = 768
+_SEARCH_INPUT = 128 * 1024  # Responses 联网搜索的上下文上限，含搜索内容。
+_SEARCH_FEE = 10_000_000  # 每次工具费 0.01 美元，每笔请求只允许一次搜索。
 _MAX_GRANT_CENTS = 2_000  # 本期允许麦麦使用的订阅赠额上限。配置只能再降低。
 # 每个 Token 的标准折算价，单位为十亿分之一美元，依次为普通输入、缓存输入和输出。
 _MODELS = {
@@ -61,7 +65,7 @@ class ChatBudget:
         used['small'] = used.get('small', 0) + used.pop('subscription', 0)
         return used
 
-    def _subscription_allows(self, db, now: float, tokens: int) -> bool:
+    def _subscription_allows(self, db, now: float, cost: int) -> bool:
         """只接受已核实的单期赠额。按项目绑定，撤掉配置立即停止新增预留。"""
         path = self.grant_path
         if path is None:
@@ -84,14 +88,38 @@ class ChatBudget:
                 return False
         except (OSError, TypeError, ValueError, OverflowError, RecursionError):
             return False
-        # 预留时按最高单价（全部算作输出）计算。只有可靠结算才退差额。
-        # 本机不知道平台是否真的扣了赠额，宁可提前用尽本期预算。
+        # 聊天预留按最高单价，搜索预留含工具费。只有可靠结算才退差额。
         ceiling = max(_MODELS[_MINI][1:])
         used, = db.execute('''
-            SELECT COALESCE(SUM(COALESCE(standard_nano_usd, reserved * ?)), 0)
-            FROM chat_calls WHERE bucket='subscription' AND end_day >= ?
-        ''', (ceiling, first)).fetchone()
-        return used + tokens * ceiling <= cents * 10_000_000
+            SELECT COALESCE(SUM(COALESCE(standard_nano_usd,
+                CASE WHEN bucket='web_search' THEN ? ELSE reserved * ? END)), 0)
+            FROM chat_calls WHERE bucket IN ('subscription','web_search') AND end_day >= ?
+        ''', (self._search_cost(), ceiling, first)).fetchone()
+        return used + cost <= cents * 10_000_000
+
+    @staticmethod
+    def _search_cost():
+        _, regular, _, output = _MODELS[SEARCH_MODEL]
+        return _SEARCH_FEE + _SEARCH_INPUT * regular + SEARCH_OUTPUT * output
+
+    def reserve_search(self) -> int | None:
+        # 工具调用不能走每日免费池。与聊天在同一个写事务内核对本期总额。
+        with self._transaction() as db:
+            now = self.clock()
+            if not self._subscription_allows(db, now, self._search_cost()):
+                return None
+            return db.execute('''
+                INSERT INTO chat_calls(project, model, bucket, start_day, end_day, reserved)
+                VALUES (?, ?, 'web_search', ?, ?, ?)
+            ''', (self.project, SEARCH_MODEL, int(now // _DAY), int((now + _CROSSOVER) // _DAY),
+                  _SEARCH_INPUT + SEARCH_OUTPUT)).lastrowid
+
+    def reject_search(self, reservation_id: int):
+        # 仅用于上游明确拒绝的请求，超时或缺失 usage 不能释放。
+        with self._transaction() as db:
+            db.execute('''UPDATE chat_calls SET input_tokens=0, output_tokens=0, cached_tokens=0,
+                          standard_nano_usd=0 WHERE id=? AND project=? AND bucket='web_search'
+                          AND input_tokens IS NULL''', (reservation_id, self.project))
 
     def reserve(self, model: str, input_bound: int, output_bound: int) -> int | None:
         if model not in _MODELS or any(type(n) is not int or n <= 0 for n in (input_bound, output_bound)):
@@ -103,7 +131,7 @@ class ChatBudget:
             first, last = int(now // _DAY), int((now + _CROSSOVER) // _DAY)
             for day in range(first, last + 1):
                 if self._used(db, day).get(group, 0) + amount > self.limits[group]:
-                    if model != _MINI or not self._subscription_allows(db, now, amount):
+                    if model != _MINI or not self._subscription_allows(db, now, amount * max(_MODELS[_MINI][1:])):
                         return None
                     group = 'subscription'
                     break
@@ -118,14 +146,16 @@ class ChatBudget:
             raise ValueError('无效的聊天用量')
         with self._transaction() as db:
             row = db.execute('''
-                SELECT model, start_day FROM chat_calls
+                SELECT model, start_day, bucket FROM chat_calls
                 WHERE id = ? AND project = ? AND input_tokens IS NULL
             ''', (reservation_id, self.project)).fetchone()
             if row is None:
                 raise ValueError('未找到待结算的聊天调用')
-            model, first = row
+            model, first, bucket = row
             _, regular, cached, output = _MODELS[model]
             cost = (input_tokens - cached_tokens) * regular + cached_tokens * cached + output_tokens * output
+            if bucket == 'web_search':
+                cost += _SEARCH_FEE
             # 跨日返回时无法判定平台计入哪一天，两天各扣一次，账单仍只记一笔。
             last = max(first, int(self.clock() // _DAY))
             db.execute('''

@@ -180,3 +180,37 @@ def test_invalid_subscription_does_not_enable_spending_or_break_daily(tmp_path, 
     ledger.grant_path = write_grant(tmp_path, **bad)
     assert ledger.reserve(MINI, 150, 10) is None
     assert ledger.reserve(MINI, 10, 10)
+
+
+def test_search_and_fallback_share_one_grant_even_with_daily_tokens(tmp_path):
+    ledger = budget(tmp_path)
+    assert ledger.reserve_search() is None
+    ledger.grant_path = write_grant(tmp_path, limit_cents=12)
+    before = ledger.summary()
+    ticket = ledger.reserve_search()
+    assert ticket and ledger.reserve_search() is None
+    assert ledger.summary() == before
+    assert ledger.reserve(MINI, 2000, 100) is None
+    ledger.settle(ticket, 1000, 100, 500)
+    assert ledger.reserve_search() is None
+    assert ledger.reserve(MINI, 2000, 100)
+    assert ledger.summary() != before
+    with closing(connect(ledger.path)) as db:
+        assert db.execute('SELECT model,bucket,standard_nano_usd FROM chat_calls ORDER BY id').fetchall() == [
+            (MINI, 'web_search', 10_862_500), (MINI, 'subscription', None)]
+
+
+def test_search_rejection_releases_only_pending_search_and_obeys_expiry(tmp_path):
+    ledger = budget(tmp_path, small=0)
+    ledger.grant_path = write_grant(tmp_path, limit_cents=12)
+    chat = ledger.reserve(MINI, 2000, 100)
+    ledger.reject_search(chat)
+    assert ledger.reserve_search() is None
+    ledger.settle(chat, 100, 10)
+    search = ledger.reserve_search()
+    assert search
+    ledger.reject_search(search)
+    assert ledger.reserve_search()
+    write_grant(tmp_path, limit_cents=100)
+    ledger.clock = lambda: 3 * 86400
+    assert ledger.reserve_search() is None

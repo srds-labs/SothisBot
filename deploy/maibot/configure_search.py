@@ -1,4 +1,4 @@
-"""给已停止并备份的 MaiBot 1.5.0 实例分配本机免费搜索桥。"""
+"""给已停止并备份的 MaiBot 1.5.0 实例分配本机 OpenAI 搜索桥。"""
 import argparse
 import hmac
 from importlib.metadata import version
@@ -26,7 +26,7 @@ def configure_search(bot, model, catalog=None):
         raise ValueError('已有联网任务分配')
     if SERVICE in services and services[SERVICE].get('base_url') != BASE:
         raise ValueError('服务名已占用')
-    # 独立本机鉴权，不是 Exa 的 API Key，不向外部传送。
+    # exa 仅用于麦麦与本机网关之间的请求格式。本机凭据不向外部传送。
     auth = hmac.digest(local['api_key'].encode(), b'sothis-local-search-v1', 'sha256').hex()
     services[SERVICE] = dict(adapter='exa', base_url=BASE, api_key=auth, timeout=12.0)
     task['model_list'] = [SERVICE]

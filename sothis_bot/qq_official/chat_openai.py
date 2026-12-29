@@ -24,6 +24,14 @@ class ChatError(Exception):
         self.usage = usage
 
 
+class RequestRejected(ChatError):
+    """上游在执行前拒绝请求，仅保留 HTTP 状态码。"""
+
+    def __init__(self, status):
+        super().__init__()
+        self.status = status
+
+
 @dataclass(frozen=True)
 class ChatReply:
     text: str = field(repr=False)
@@ -114,6 +122,8 @@ class OpenAIChat:
             follow_redirects=False, trust_env=False,
         ) as client:
             async with client.stream('POST', _URL, headers=self._headers, json=body) as response:
+                if response.status_code in (400, 401, 403, 404, 429):
+                    raise RequestRejected(response.status_code)
                 if response.status_code != 200 or response.headers.get('content-encoding', 'identity') != 'identity':
                     raise ChatError
                 data = bytearray()

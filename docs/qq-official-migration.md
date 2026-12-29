@@ -11,7 +11,7 @@
 - 先完成下节 1–3 的额度检查。在同一项目的 [API Keys](https://platform.openai.com/api-keys) 创建专用密钥，限制为 Responses API 写入。管理电脑双击 `scripts/maimai.cmd`，选 3，或单独运行 `python scripts/setup_qq_chat.py --maimai`。输入项目 ID，确认赠额可用后输入 `Y` 长期使用，最后在隐藏提示中粘贴密钥。仅试到 UTC 当天结束可输入 `1`，也可填具体日期。无法确认免费时直接回车退出。
 - 长期模式下，每日额度到 UTC 零点自动恢复。每日预留不足时默认暂停。平台赠额资格、共享设置、密钥有效期和组织其他用量无法从本机账本确认，条件变化时请及时在后台暂停所有群。
 - 仅在核对[订阅赠额](https://platform.openai.com/settings/organization/billing/credit-grants)、项目归属、付款状态并取得本期预算授权后，可配置 `~/.config/sothis-qq/maimai-grant.json`（权限 0600）。四个字段为 `project_sha256`（专用项目 ID 的 UTF-8 字节的 SHA-256 十六进制摘要）、`start_utc`（本期首个 UTC 日，YYYY-MM-DD）、`expires_at`（带时区的 ISO 8601 截止时间，最多覆盖 32 天）、`limit_cents`（授权上限，整数美分，最多 2000）。到期前两分钟停止新预留，下一期须按实际到账重新核实。移走文件即可停用新增预留。产生过订阅用量后，停用时保留新版账本逻辑，避免旧版本漏算当天的 Mini 用量。
-- 只有麦麦的 Mini 请求在每日预留不足时能使用该预算。按整笔请求的 Token 上界和最高单价预留，收到可靠用量后按标准价结算，未知结果保留预留，不自动重试。用量表以 `subscription` 单列此类请求，仍累计到当日 Mini 用量。平台可能仍按每日赠额处理，订阅预算是本机保守估算。其他项目也能消耗组织余额，实际扣减以平台为准。群内不展示组织账单或订阅金额。
+- 普通聊天的 Mini 请求在每日预留不足时才使用该预算。按整笔请求的 Token 上界和最高单价预留，收到可靠用量后按标准价结算，未知结果保留预留，不自动重试。用量表以 `subscription` 单列此类请求，仍累计到当日 Mini 用量。平台可能仍按每日赠额处理，订阅预算是本机保守估算。其他项目也能消耗组织余额，实际扣减以平台为准。群内不展示组织账单或订阅金额。
 - 旧配置保留原截止日。已有麦麦密钥时用菜单 4 或 `--renew` 切换长期或限时，`--disable` 撤下凭据。配置会重启官方 QQ，模型配置共用一份，后台群列表不变。未接线时仍能管理群，聊天内容不会送进麦麦。
 - [人设与表达](https://bot.xyk.one/#maimai-persona)和[群友记忆](https://bot.xyk.one/#maimai-memory)复用 Sothis 管理登录。前者编辑全局昵称及人设，选中方案后保存或启用才生效。原生后台和网页同时编辑时，请先复制未保存的内容，再重新载入。写入使用麦麦已有的 TOML 编辑器，原子替换配置，保留上一版人设相关字段到 `~/sothis-mai/persona.previous.json`，由麦麦热加载。
 - 群友列表只显示已添加群里麦麦记录过的成员，使用麦麦记录的称呼或群友代号。暂停的群仍可查看，移除后不再展示。自动印象来自该成员最新的画像快照，刚加入时可能为空。手动记忆优先，恢复自动只清除该成员的手动覆盖。页面不展示聊天记录，不请求模型生成新画像。麦麦升级时需核对 1.5 的 `person_info`、`mai_messages`、`person_profile_snapshots` 和 `person_profile_overrides` 结构及读取方式。
@@ -30,8 +30,10 @@
 - Sothis 桥接身份保留在 `bot.platforms = ["sothis:sothis"]`，备用 `bot.qq_account` 留空。旧实例仅在确认平台为 `sothis`、身份已在该列表且备用值为 `sothis` 后清空重复值。麦麦 1.5.0 内置聊天室会将备用值转成数字读取头像。此项可热加载。
 - 部署原版入口时同步安装 `deploy/sothis-output-editor.service`，执行 `systemctl --user daemon-reload` 并重启该用户服务。麦麦 CLI 通过 `/tmp/maibot-<uid>` 下的本机套接字取得一次性登录，网站改用权限为 0700 的专用运行目录存放临时文件。本机开启用户服务的 `PrivateTmp` 会触发 AppArmor 拒绝访问，即使看得到套接字也会在登录后读取运行模式时报 502。验收时应使用已有登录打开详细设置，确认出现人格表单。匿名 401 和普通 SSH 终端的宿主状态不能验证这一步。
 - 麦麦用 GPT-6.1 Sol 规划和生成，预留不足可在请求前切换 GPT-5.4 mini。提炼群友记忆使用 mini。多次模型调用分别预留、计数和估价，失败不退还不明用量。账本无法感知组织中其它 API 客户的消耗。
-- 免费联网搜索使用麦麦原生 `web_search` 函数。备份实例的 `config/bot_config.toml`、`config/model_config.toml` 和 `host/model_catalog.toml` 后，在停服的 MaiBot 1.5.0 环境运行 `python deploy/maibot/configure_search.py <实例目录>`。保留本机网络隔离。麦麦加载完整工具目录，模型只看到 Sothis 网关允许的函数。后台「模型配置」中取消联网搜索的任务分配即可关闭。
-- 本机 `/v1/search` 验证独立的本机凭据，只向 [Exa 免费 MCP](https://exa.ai/mcp) 的 `web_search_exa` 发送搜索词和条数。部分常见敏感格式会被拦截，无法识别所有私人信息。结果仅作资料，不抓取任意 URL，不启用 OpenAI 收费搜索。日志仅记录结果状态，如 `mai_search_results`、`mai_search_rate_limited`、`mai_search_failed`。搜索后的模型请求继续计入原有用量。
+- 联网搜索使用麦麦原生 `web_search` 函数。启用前确认本期订阅赠额授权包含搜索。首次安装时备份实例的 `config/bot_config.toml`、`config/model_config.toml` 和 `host/model_catalog.toml`，在停服的 MaiBot 1.5.0 环境运行 `python deploy/maibot/configure_search.py <实例目录>`。原有本机搜索桥无需重配。保留本机网络隔离，模型只看到 Sothis 网关允许的函数。后台「模型配置」中取消联网搜索的任务分配即可关闭。
+- 麦麦的 `exa` 适配器仅用于回环接口格式。本机 `/v1/search` 验证独立凭据，通过既有 OpenAI 项目单独发起 [Responses 联网搜索](https://developers.openai.com/api/docs/guides/tools-web-search)。只传提炼的公开关键词和固定搜索指令，拦截部分常见敏感格式，无法识别所有私人信息。只取带来源标注的结果，不自行抓取网页，不回退到其他搜索商。
+- 每次搜索最多调用一次工具。[工具费](https://developers.openai.com/api/docs/pricing)每次 0.01 美元，另计 GPT-5.4 Mini 用量。[每日共享赠额](https://help.openai.com/en/articles/10306912)不含工具调用。[订阅赠额](https://help.openai.com/en/articles/20001626)可覆盖，账本中 `web_search` 和 `subscription` 共用本期上限。搜索按 128K 上下文、768 输出 Token 和工具费预留，成功后按用量结算，明确拒绝释放预留，超时保留预留。未授权、到期或预算不足时停搜。回退网关时保留能核算搜索费用的账本代码，避免漏算。
+- 状态日志区分 `mai_search_results`、`mai_search_budget_unavailable`、`mai_search_rate_limited`、`mai_search_timeout` 等。整理结果使用普通聊天额度。
 - 麦麦 1.5.0 的「分析」约每 15 分钟更新。需要核对刚才的请求时，在「模型配置」查看对应任务最近 24 小时的请求数。规划、回复生成、记忆处理和 QQ 送达是不同步骤。
 - 初始化只选择模型，保留各任务原生的输出长度。升级时先备份并更新官方 QQ 网关，再核对麦麦实例的 `config/model_config.toml`。旧脚本统一设过 1200 的任务可恢复 1.5.0 原版模板值，`planner`（含上下文压缩）为 16384，`replyer`、`memory`、`utils`、`learner`、`fast_model` 为 8192。保留用户自定义值。回退旧网关前先恢复旧任务配置，否则大于 1200 的请求会被旧版拒绝。
 - 网关按本次输入估算和麦麦任务输出长度预留，收到可靠用量后据实结算。无状态请求保留函数调用、结果和 `call_id`，省略上一轮的临时推理记录和响应 ID。失败后不额外冷却。日志中 `mai_output_limit` 指输出截断，`mai_budget_unavailable` 指无法预留预算，`mai_invalid_history` 和 `mai_invalid_request` 分别表示历史记录和请求格式不兼容。不记录消息内容。
