@@ -29,7 +29,9 @@
 - 原生 WebUI 只监听回环地址。认证、网络、模型供应商、原始 TOML、插件私密配置和含凭据的整包迁移仍用启动器选 2，临时建立本机 SSH 转发，使用期间保持终端打开。不要给麦麦填写真实上游 Key，不要开启其他适配器或跨群共享。
 - Sothis 桥接身份保留在 `bot.platforms = ["sothis:sothis"]`，备用 `bot.qq_account` 留空。旧实例仅在确认平台为 `sothis`、身份已在该列表且备用值为 `sothis` 后清空重复值。麦麦 1.5.0 内置聊天室会将备用值转成数字读取头像。此项可热加载。
 - 部署原版入口时同步安装 `deploy/sothis-output-editor.service`，执行 `systemctl --user daemon-reload` 并重启该用户服务。麦麦 CLI 通过 `/tmp/maibot-<uid>` 下的本机套接字取得一次性登录，网站改用权限为 0700 的专用运行目录存放临时文件。本机开启用户服务的 `PrivateTmp` 会触发 AppArmor 拒绝访问，即使看得到套接字也会在登录后读取运行模式时报 502。验收时应使用已有登录打开详细设置，确认出现人格表单。匿名 401 和普通 SSH 终端的宿主状态不能验证这一步。
-- 麦麦用 GPT-6.1 Sol 规划和生成，预留不足可在请求前切换 GPT-5.4 mini。提炼群友记忆使用 mini。多次模型调用分别预留、计数和估价，失败不退还不明用量。未配置付费向量、图片、音频、联网工具。账本无法感知组织中其它 API 客户的消耗。
+- 麦麦用 GPT-6.1 Sol 规划和生成，预留不足可在请求前切换 GPT-5.4 mini。提炼群友记忆使用 mini。多次模型调用分别预留、计数和估价，失败不退还不明用量。账本无法感知组织中其它 API 客户的消耗。
+- 免费联网搜索使用麦麦原生 `web_search` 函数。备份实例的 `config/bot_config.toml`、`config/model_config.toml` 和 `host/model_catalog.toml` 后，在停服的 MaiBot 1.5.0 环境运行 `python deploy/maibot/configure_search.py <实例目录>`。保留本机网络隔离。麦麦加载完整工具目录，模型只看到 Sothis 网关允许的函数。后台「模型配置」中取消联网搜索的任务分配即可关闭。
+- 本机 `/v1/search` 验证独立的本机凭据，只向 [Exa 免费 MCP](https://exa.ai/mcp) 的 `web_search_exa` 发送搜索词和条数。部分常见敏感格式会被拦截，无法识别所有私人信息。结果仅作资料，不抓取任意 URL，不启用 OpenAI 收费搜索。日志仅记录结果状态，如 `mai_search_results`、`mai_search_rate_limited`、`mai_search_failed`。搜索后的模型请求继续计入原有用量。
 - 麦麦 1.5.0 的「分析」约每 15 分钟更新。需要核对刚才的请求时，在「模型配置」查看对应任务最近 24 小时的请求数。规划、回复生成、记忆处理和 QQ 送达是不同步骤。
 - 初始化只选择模型，保留各任务原生的输出长度。升级时先备份并更新官方 QQ 网关，再核对麦麦实例的 `config/model_config.toml`。旧脚本统一设过 1200 的任务可恢复 1.5.0 原版模板值，`planner`（含上下文压缩）为 16384，`replyer`、`memory`、`utils`、`learner`、`fast_model` 为 8192。保留用户自定义值。回退旧网关前先恢复旧任务配置，否则大于 1200 的请求会被旧版拒绝。
 - 网关按本次输入估算和麦麦任务输出长度预留，收到可靠用量后据实结算。无状态请求保留函数调用、结果和 `call_id`，省略上一轮的临时推理记录和响应 ID。失败后不额外冷却。日志中 `mai_output_limit` 指输出截断，`mai_budget_unavailable` 指无法预留预算，`mai_invalid_history` 和 `mai_invalid_request` 分别表示历史记录和请求格式不兼容。不记录消息内容。

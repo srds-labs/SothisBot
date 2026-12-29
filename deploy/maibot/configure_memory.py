@@ -83,6 +83,10 @@ def _replace(path, content):
 
 
 def configure_instance(root: Path, port=DEFAULT_PORT):
+    return update_instance(root, lambda bot, model, catalog: configure_memory(bot, model, catalog=catalog, port=port))
+
+
+def update_instance(root: Path, configure):
     """调用方负责停服和备份。校验全部配置后按目录、任务、记忆的顺序写入。"""
     import tomlkit  # 只在麦麦独立环境读写 TOML，QQ 进程无需安装。
 
@@ -94,7 +98,7 @@ def configure_instance(root: Path, port=DEFAULT_PORT):
         raise ValueError('请指定有效的本地麦麦实例目录。')
     original = {p: p.read_bytes() for p in paths}
     docs = {p: tomlkit.parse(data.decode('utf-8')) for p, data in original.items()}
-    configure_memory(docs[bot], docs[model], catalog=docs.get(catalog), port=port)
+    configure(docs[bot], docs[model], docs.get(catalog))
     changes = {}
     for path, doc in docs.items():
         parsed = doc.unwrap()
