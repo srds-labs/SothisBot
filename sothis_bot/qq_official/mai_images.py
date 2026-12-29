@@ -16,7 +16,7 @@ from yarl import URL
 from . import mai_image_sources, mai_search
 from .chat import _verified
 from .mai_replies import REPLY_LIFETIME
-from .mai_stickers import local_mood
+from .mai_stickers import local_mood, sticker
 from .preview import report
 
 
@@ -179,6 +179,18 @@ async def free_picture(query):
     return await mai_image_sources.find(query, download, connector)
 
 
+async def automatic_sticker(hint):
+    """主动配图只查免费表情库，不能占用主动搜图的 OpenAI 预算。"""
+    if query := mai_image_sources.automatic_query(hint):
+        try:
+            async with asyncio.timeout(2.5):
+                if found := await free_picture(query):
+                    return found[0]
+        except (TimeoutError, aiohttp.ClientError, OSError, ValueError):
+            report('mai_sticker_source_unavailable')
+    return await asyncio.to_thread(sticker, hint)
+
+
 async def web_picture(service, query):
     """先查免费图库，未命中时最多使用一次原有搜索预算。"""
     try:
@@ -235,5 +247,5 @@ async def web_picture(service, query):
     if not tried:
         report('mai_image_no_download_url')
     if source:
-        return None, '没拿到能直接发的图，可以看看这个来源 ' + source
+        return None, '没拿到能直接发的图。'
     return None, f'「{query}」搜到的图都没能下载下来。'

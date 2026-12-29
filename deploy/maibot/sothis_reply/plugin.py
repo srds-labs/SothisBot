@@ -79,9 +79,9 @@ def _reply_tools(tools, direct):
         required = list(schema.get('required', []))
         if 'attach_emoji' in props:
             props['attach_emoji'] = dict(props['attach_emoji'], description=(
-                '气氛合适时可主动配一张猫猫表情包，填 emotion 和 content。'
-                '可选开心、疑惑、震惊、无语、害羞、委屈、赞同、吃瓜、困了、生气。'
-                '别连续刷同一种，严肃话题和长解释不用。'))
+                '接梗、安慰或一起激动时，可以主动给这句配一张表情包。'
+                '用 emotion 写情绪，content 可选，写动作如摸头、抱抱、捂脸、鼓掌，或系列如熊猫头、奶龙、初音猫猫。'
+                '按动作或情绪找二次元动图，指定系列会随机选一张。别连续刷同一种，严肃话题和长解释不用。'))
         if direct and 'msg_id' not in required:
             props['msg_id'] = dict(target, description='回复本次 @ 可留空，回复其他消息需指定该条 msg_id。')
         else:

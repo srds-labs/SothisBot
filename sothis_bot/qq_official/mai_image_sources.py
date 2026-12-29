@@ -29,11 +29,12 @@ _REACTIONS = {
     '摸头|摸摸|拍拍': 'pat', '抱抱|拥抱': 'hug', '捂脸|无语': 'facepalm', '害羞|脸红': 'blush',
     '吃瓜|干饭': 'nom', '开心|高兴': 'happy', '偷笑|得意': 'smug', '笑|哈哈': 'laugh',
     '哭|难过|委屈': 'cry', '疑惑|问号|迷惑': 'confused', '困|睡觉|晚安': 'sleep',
-    '惊讶|震惊': 'shocked', '生气|愤怒': 'angry', '点赞|好耶': 'thumbsup', '鼓掌': 'clap',
+    '惊讶|震惊|惊呆': 'shocked', '生气|愤怒': 'angry', '点赞|赞同|好耶': 'thumbsup', '鼓掌': 'clap',
     '打招呼|再见|挥手': 'wave', '思考|沉思': 'think', '点头': 'nod', '跳舞': 'dance',
     '敲头|敲打': 'bonk', '掀桌': 'tableflip', '探头|偷窥': 'lurk', '摊手': 'shrug',
     '戳戳|戳一下': 'poke', '无聊': 'bored', '敬礼': 'salute', '握手': 'handshake',
     '摇头|拒绝': 'nope', '击掌': 'highfive', '眨眼': 'wink', '盯|凝视': 'stare',
+    '兴奋|快乐|愉快': 'happy', '尴尬|自嘲': 'facepalm', '无奈': 'shrug', '安慰|贴贴': 'hug',
 }
 _THEMES = {'二次元': 'anime', '动漫': 'anime', '二次元少女': 'anime girls',
            '猫娘': 'nekomimi', '东方project': 'Touhou', '初音': 'Hatsune Miku',
@@ -48,6 +49,20 @@ def _key(text):
 def _collection(text):
     text = _key(text)
     return next((group for name, group in _COLLECTIONS.items() if name in text), '')
+
+
+def automatic_query(hint):
+    """聊天配图只使用固定的表情分类，不把模型描述当成联网关键词。"""
+    emotion, _, content = hint.strip().partition(' ')
+    for part in (content, emotion):
+        key = _key(part)
+        series = next((name for name in _COLLECTIONS if name in key and name not in ('猫猫', '猫咪')), '')
+        if series:
+            return series + '表情包'
+        for terms in _REACTIONS:
+            if re.search(terms, part):
+                return terms.split('|')[0] + '动图'
+    return ''
 
 
 async def _json(client, site, url, **kwargs):

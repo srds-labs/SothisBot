@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "id": "sothis.reply",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "name": "Sothis 回复关联",
   "description": "关联回复目标、主人身份和表情包意图，按群减少重复用词，按话题选择学过的表达。",
   "author": {"name": "SRDS Labs", "url": "https://github.com/srds-labs"},

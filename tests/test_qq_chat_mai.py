@@ -896,7 +896,8 @@ def test_mai_sticker_and_image_search_are_scoped_group_media(tmp_path, monkeypat
             data = r['message']['file_image'][0].data['content']
             assert pictures.checked(data) == data
         assert sent[0]['message']['file_image'][0].data['content'] == sticker('开心')
-        assert sent[1]['message'].extract_plain_text() == '来源 https://example.org/source'
+        assert not sent[1]['message'].extract_plain_text()
+        assert sent[2]['message']['file_image'][0].data['content'] == sticker('笑')
         assert sent[2]['message'].extract_plain_text() == '哈哈'
     asyncio.run(run())
 
@@ -1027,11 +1028,13 @@ def test_image_search_recovers_or_explains_without_second_call(tmp_path, monkeyp
         client.send_to_group.assert_awaited_once()
         sent = client.send_to_group.await_args.kwargs['message']
         text = sent.extract_plain_text()
-        assert text and 'synthetic' not in text and '稍后再试' not in text
+        assert 'synthetic' not in text and '稍后再试' not in text and 'https://' not in text
         if scenario == 'no_source':
-            assert sent['file_image'] and text == '来源 https://cdn.example.org'
+            assert sent['file_image'] and not text
+        else:
+            assert text and not sent['file_image']
         if scenario in ('blocked', 'no_download'):
-            assert 'https://example.org/source' in text
+            assert text == '没拿到能直接发的图。'
         if scenario in ('blocked', 'budget', 'timeout'):
             fetch.assert_not_awaited()
     asyncio.run(run())
@@ -1111,7 +1114,7 @@ def test_mai_free_meme_sources_and_wiki_reach_qq(tmp_path, monkeypatch):
         assert [c.args[0].split('/')[2] for c in fetch.await_args_list] == [
             'meme.smyhub.com', 'meme.smyhub.com', 'nekos.best', 'upload.wikimedia.org']
         sent = [c.kwargs['message'] for c in client.send_to_group.await_args_list]
-        assert len(sent) == 4 and all(m['file_image'] and '来源 https://' in m.extract_plain_text() for m in sent)
+        assert len(sent) == 4 and all(m['file_image'] and not m.extract_plain_text() for m in sent)
         paid.assert_not_awaited()
         mai.transport.submit.assert_not_awaited()
     asyncio.run(run())
@@ -1145,4 +1148,56 @@ def test_mai_free_timeout_falls_back_only_once(tmp_path, monkeypatch):
         monkeypatch.setattr(pictures.mai_search, 'image_results', search)
         assert (await pictures.web_picture(mai.service, '芙莉莲'))[0] is None
         search.assert_awaited_once_with(mai.service, '芙莉莲')
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('direct', [False, True])
+def test_mai_autonomous_sticker_preserves_reply_and_never_searches_chat(tmp_path, monkeypatch, direct):
+    from sothis_bot.qq_official import mai_image_sources as sources, mai_images as pictures
+    from sothis_bot.qq_official.mai_stickers import sticker
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        mai.transport.submit.return_value = None
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        paid = AsyncMock()
+        api = AsyncMock(return_value=dict(results=[dict(url='https://nekos.best/api/v2/pat/2.gif')]))
+        image = sticker('赞同')
+        fetch = AsyncMock(return_value=image)
+        monkeypatch.setattr(sources, '_json', api)
+        monkeypatch.setattr(pictures, 'download', fetch)
+        monkeypatch.setattr(pictures.mai_search, 'image_results', paid)
+        await handle(client, event('group_at' if direct else 'group', id='ordinary', text='今天累坏了'))
+        reply = mai.transport.submit.await_args.kwargs['on_reply']
+        await reply('歇会儿吧', sticker='安慰 摸头 今天累坏了')
+        await reply('重复', sticker='开心')
+        client.send_to_group.assert_awaited_once()
+        sent = client.send_to_group.await_args.kwargs
+        assert sent['msg_id'] == 'ordinary'
+        assert sent['message'].extract_plain_text() == '歇会儿吧'
+        assert sent['message']['file_image'][0].data['content'] == image
+        api.assert_awaited_once()
+        assert api.await_args.args[1:] == ('nekos', 'https://nekos.best/api/v2/pat')
+        assert not api.await_args.kwargs
+        fetch.assert_awaited_once_with('https://nekos.best/api/v2/pat/2.gif')
+        paid.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_mai_autonomous_series_fallback_is_free(monkeypatch):
+    from sothis_bot.qq_official import mai_images as pictures
+    from sothis_bot.qq_official.mai_stickers import sticker
+
+    async def run():
+        free = AsyncMock(side_effect=[(b'meme', '来源 https://example.org'), TimeoutError()])
+        paid = AsyncMock()
+        monkeypatch.setattr(pictures, 'free_picture', free)
+        monkeypatch.setattr(pictures.mai_search, 'image_results', paid)
+        assert await pictures.automatic_sticker('开心 初音猫猫') == b'meme'
+        assert await pictures.automatic_sticker('赞同') == sticker('赞同')
+        assert await pictures.automatic_sticker('https://example.org/private') == sticker('探头')
+        assert [c.args[0] for c in free.await_args_list] == ['初音猫猫表情包', '点赞动图']
+        paid.assert_not_awaited()
     asyncio.run(run())

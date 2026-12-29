@@ -229,7 +229,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 image = None
                 if sticker:
                     try:
-                        image = await asyncio.to_thread(draw_sticker, sticker)
+                        image = await mai_images.automatic_sticker(sticker)
                     except Exception as exc:
                         report('mai_sticker_failed', exc)
                 await send_mai(bot, event, request, _chat_output(text), epoch, image=image)
@@ -263,7 +263,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 if picture.kind == 'web':
                     caption = '这次没拿到搜图结果。'
             if image or caption:
-                await send_mai(bot, event, request, _chat_output(caption), epoch, image=image)
+                # 搜图保留内部来源信息，QQ 只收图片。失败时才发说明。
+                await send_mai(bot, event, request, '' if image else _chat_output(caption), epoch, image=image)
             return True
         if not direct:
             await mai.observe(request, robot=robot, dialog=dialog, on_reply=None if robot else reply)
