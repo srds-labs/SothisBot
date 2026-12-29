@@ -877,6 +877,7 @@ def test_mai_sticker_and_image_search_are_scoped_group_media(tmp_path, monkeypat
         search = AsyncMock(return_value=[dict(image_url='https://example.org/p.jpg',
                                               source_website_url='https://example.org/source')])
         fetch = AsyncMock(return_value=sticker('探头'))
+        monkeypatch.setattr(pictures, 'free_picture', AsyncMock(return_value=None))
         monkeypatch.setattr(pictures.mai_search, 'image_results', search)
         monkeypatch.setattr(pictures, 'download', fetch)
         await handle(client, event('group_at', group='other', id='other', text='搜图 富士山'))
@@ -972,6 +973,7 @@ def test_addressed_search_without_usable_image_does_not_swallow_mention(tmp_path
         client.send_to_group.reset_mock()
         client.send_to_group.return_value = {'id': 'sent'}
         search = AsyncMock(return_value=[])
+        monkeypatch.setattr(pictures, 'free_picture', AsyncMock(return_value=None))
         monkeypatch.setattr(pictures.mai_search, 'image_results', search)
         incoming = qq_message('搜图 富士山', id='empty-results')
         await sdk_handle(handle, client, incoming)
@@ -1013,6 +1015,7 @@ def test_image_search_recovers_or_explains_without_second_call(tmp_path, monkeyp
                 mai.scope.change('pause', group['id'], group['revision'])
             return b'synthetic'
         fetch = AsyncMock(side_effect=download)
+        monkeypatch.setattr(pictures, 'free_picture', AsyncMock(return_value=None))
         monkeypatch.setattr(pictures.mai_search, 'image_results', search)
         monkeypatch.setattr(pictures, 'download', fetch)
         await sdk_handle(handle, client, qq_message('搜图 富士山', id='picture'))
@@ -1031,4 +1034,115 @@ def test_image_search_recovers_or_explains_without_second_call(tmp_path, monkeyp
             assert 'https://example.org/source' in text
         if scenario in ('blocked', 'budget', 'timeout'):
             fetch.assert_not_awaited()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('text,query', [
+    ('帮我找一张初音未来的壁纸', '初音未来壁纸'), ('搜图 芙莉莲', '芙莉莲'),
+    ('来张二次元插画', '二次元插画'), ('来个熊猫头的表情包', '熊猫头表情包'),
+    ('发个二次元摸头表情包', '二次元摸头表情包'), ('搜表情包 奶龙', '奶龙表情包'),
+    ('找个初音猫猫表情包', '初音猫猫表情包'), ('发张抱抱动图', '抱抱动图'),
+])
+def test_mai_image_keyword_routing(text, query):
+    from sothis_bot.qq_official import mai_images as pictures
+    assert pictures.intent(text, False) == pictures.Picture('web', query)
+
+
+def test_mai_free_character_and_wallpaper_safety(monkeypatch):
+    from sothis_bot.qq_official import mai_image_sources as sources, mai_images as pictures
+
+    def person(id, collects, nsfw=False, name='初音未来'):
+        return dict(id=id, nsfw=nsfw, name='ミク', stat=dict(collects=collects),
+                    infobox=[dict(key='简体中文名', value=name),
+                             dict(key='别名', value=[dict(k='罗马字', v='Hatsune Miku')])],
+                    images=dict(large=f'https://lain.bgm.tv/{id}.jpg'))
+
+    async def api(client, site, url, **kwargs):
+        if site == 'bangumi':
+            assert kwargs['json'] == {'keyword': '初音未来'}
+            return dict(data=[person(1, 80, True), person(2, 60, name='初音未来酱'), person(3, 1), person(4, 10)])
+        assert site == 'wallhaven' and kwargs['params']['q'] == 'Hatsune Miku'
+        assert kwargs['params']['purity'] == '100'
+        return dict(data=[dict(id='a', purity='sketchy', path='https://w.wallhaven.cc/a.jpg'),
+                          dict(id='b', purity='sfw', path='https://w.wallhaven.cc/b.jpg',
+                               thumbs=dict(large='https://th.wallhaven.cc/b.jpg'))])
+
+    async def run():
+        fetch = AsyncMock(side_effect=[b'portrait', ValueError, b'thumb'])
+        paid = AsyncMock()
+        monkeypatch.setattr(sources, '_json', api)
+        monkeypatch.setattr(pictures, 'download', fetch)
+        monkeypatch.setattr(pictures.mai_search, 'image_results', paid)
+        assert await pictures.web_picture(None, '初音未来') == (b'portrait', '来源 https://bgm.tv/character/4')
+        assert await pictures.web_picture(None, '初音未来壁纸') == (b'thumb', '来源 https://wallhaven.cc/w/b')
+        assert [c.args[0] for c in fetch.await_args_list] == [
+            'https://lain.bgm.tv/4.jpg', 'https://w.wallhaven.cc/b.jpg', 'https://th.wallhaven.cc/b.jpg']
+        paid.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_mai_free_meme_sources_and_wiki_reach_qq(tmp_path, monkeypatch):
+    from sothis_bot.qq_official import mai_image_sources as sources, mai_images as pictures
+    from sothis_bot.qq_official.mai_stickers import sticker
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        paid = AsyncMock()
+        fetch = AsyncMock(return_value=sticker('开心'))
+        api = AsyncMock(side_effect=[
+            dict(categories=[dict(name='金馆长熊猫', items=[dict(file='../bad.webp'), dict(file='1.webp')])]),
+            dict(results=[dict(url='https://example.org/invalid'), dict(url='https://nekos.best/api/v2/pat/2.gif')]),
+            {}, {}, dict(query=dict(pages={'1': dict(ns=0, title='富士山',
+                                                    thumbnail=dict(source='https://upload.wikimedia.org/fuji.jpg'))}))
+        ])
+        monkeypatch.setattr(sources, '_catalog', (0, {}))
+        monkeypatch.setattr(sources, '_json', api)
+        monkeypatch.setattr(pictures, 'download', fetch)
+        monkeypatch.setattr(pictures.mai_search, 'image_results', paid)
+        await handle(client, event('group_at', group='other', id='other', text='发个熊猫头表情包'))
+        assert (await pictures.web_picture(mai.service, '群码 1234567'))[0] is None
+        api.assert_not_awaited()
+        for i, text in enumerate(['发个熊猫头表情包', '搜图 熊猫头', '来个二次元摸头表情包', '搜图 富士山']):
+            await sdk_handle(handle, client, qq_message(text, id=f'img-{i}'))
+        assert [c.args[1] for c in api.await_args_list] == ['meme', 'nekos', 'bangumi', 'bangumi', 'wiki']
+        assert [c.args[0].split('/')[2] for c in fetch.await_args_list] == [
+            'meme.smyhub.com', 'meme.smyhub.com', 'nekos.best', 'upload.wikimedia.org']
+        sent = [c.kwargs['message'] for c in client.send_to_group.await_args_list]
+        assert len(sent) == 4 and all(m['file_image'] and '来源 https://' in m.extract_plain_text() for m in sent)
+        paid.assert_not_awaited()
+        mai.transport.submit.assert_not_awaited()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('failure', [TimeoutError(), {'data': [None]}])
+def test_mai_bad_index_still_tries_other_free_sources(monkeypatch, failure):
+    from sothis_bot.qq_official import mai_image_sources as sources, mai_images as pictures
+
+    async def run():
+        paid = AsyncMock()
+        monkeypatch.setattr(pictures.mai_search, 'image_results', paid)
+        page = dict(ns=0, title='富士山', thumbnail=dict(source='https://upload.wikimedia.org/fuji.jpg'))
+        api = AsyncMock(side_effect=[failure, dict(query=dict(pages={'1': page}))])
+        monkeypatch.setattr(sources, '_json', api)
+        monkeypatch.setattr(pictures, 'download', AsyncMock(return_value=b'local'))
+        image, caption = await pictures.web_picture(None, '富士山')
+        assert image == b'local' and 'zh.wikipedia.org' in caption
+        assert [c.args[1] for c in api.await_args_list] == ['bangumi', 'wiki']
+        paid.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_mai_free_timeout_falls_back_only_once(tmp_path, monkeypatch):
+    from sothis_bot.qq_official import mai_images as pictures
+
+    async def run():
+        mai, _, _ = make(tmp_path)
+        monkeypatch.setattr(pictures, 'free_picture', AsyncMock(side_effect=TimeoutError))
+        search = AsyncMock(return_value=[])
+        monkeypatch.setattr(pictures.mai_search, 'image_results', search)
+        assert (await pictures.web_picture(mai.service, '芙莉莲'))[0] is None
+        search.assert_awaited_once_with(mai.service, '芙莉莲')
     asyncio.run(run())

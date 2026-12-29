@@ -21,6 +21,11 @@ _MOODS = (
 )
 
 
+def local_mood(hint):
+    hint = hint.strip().removesuffix('的')
+    return not hint or hint == '探头' or any(re.fullmatch(pattern, hint) for pattern, _ in _MOODS)
+
+
 def sticker(hint):
     return _draw(next((word for pattern, word in _MOODS if re.search(pattern, hint)), '探头'))
 

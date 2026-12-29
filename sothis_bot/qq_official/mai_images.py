@@ -13,9 +13,10 @@ from aiohttp.resolver import ThreadedResolver
 from PIL import Image
 from yarl import URL
 
-from . import mai_search
+from . import mai_image_sources, mai_search
 from .chat import _verified
 from .mai_replies import REPLY_LIFETIME
+from .mai_stickers import local_mood
 from .preview import report
 
 
@@ -24,9 +25,11 @@ _QQ = ('qpic.cn', 'qq.com', 'nt.qq.com.cn', 'ugcimg.cn', 'qlogo.cn', 'qqbot.cn')
 _RESEND = re.compile(r'(?:麻烦|帮我|请|把|帮忙|给我|你|能不能|能|可以|这张图[片]?|这个图|原图|这张|\s)*'
                      r'(?:再发|重发|重新发|转发|发[给我]*原图|发一遍|再来)(?:一遍|一张|一次|一下|给我|这张|图片?|原图|出来|看看|吧|吗|呗|\s)*[！!。？?]*')
 _FIND = re.compile(r'(?:(?:麻烦|帮我|请|给我|你|能不能|能|可以|联网|网上|在网上|上网|\s)*'
-                   r'(?:搜图|找图|图片搜索|搜一下图片|搜一下图)[：:\s]*(.+)|'
+                   r'(?:搜图片?|找图片?|图片搜索|搜一下图片?)[：:\s]*(.+)|'
                    r'(?:麻烦|帮我|请|给我|你|能不能|能|可以|联网|网上|在网上|上网|\s)*'
-                   r'(?:发|来|找|搜索|搜)(.+?)(?:的)?(?:图片|照片|壁纸|图)(?:看看|吧|吗|呗)?[！!。？?]*)')
+                   r'(?:发|来|找|搜索|搜)(.+?)(?:的)?(图片|照片|壁纸|插画|立绘|头像|海报|表情包|动图|梗图|图)'
+                   r'(?:看看|吧|吗|呗)?[！!。？?]*)')
+_MEME_SEARCH = re.compile(r'(?:帮我|请|给我|联网|\s)*(?:找|搜|搜索)(表情包|梗图|动图)[：:\s]*(.+)')
 _STICKER = re.compile(r'(?:麻烦|帮我|请|给我|你|能不能|能|可以|\s)*(?:发|来)(?:给我|一下|张|一张|个|一个|\s)*'
                       r'(.{0,12}?)表情包(?:看看|吧|吗|呗)?[！!。？?]*')
 
@@ -39,17 +42,21 @@ class Picture:
 
 def intent(text, quoted):
     text = text.strip()
-    if not text or len(text) > 240:
+    if not text or len(text) > 240 or '[链接]' in text:
         return None
     if quoted and _RESEND.fullmatch(text):
         return Picture('repeat', '')
-    if match := _STICKER.fullmatch(text):
+    if (match := _STICKER.fullmatch(text)) and local_mood(match[1]):
         return Picture('sticker', match[1])
+    if match := _MEME_SEARCH.fullmatch(text):
+        return Picture('web', match[2].strip() + match[1])
     if match := _FIND.fullmatch(text):
         query = (match[1] or match[2]).strip()
         if not match[1]:
-            query = re.sub(r'^(?:一下|一张|一幅|张|个|给我|\s)+', '', query)
-        if query and '[链接]' not in query and query not in {'原', '这张', '那张', '刚才', '这个', '一', '截'}:
+            query = re.sub(r'^(?:一下|一张|一幅|一个|张|个|给我|\s)+', '', query)
+            if match[3] not in ('图片', '照片', '图'):
+                query += match[3]
+        if query and query not in {'原', '这张', '那张', '刚才', '这个', '一', '截'}:
             return Picture('web', query)
     return None
 
@@ -141,7 +148,7 @@ async def download(value, *, qq=False):
     connector = aiohttp.TCPConnector(resolver=_PublicResolver(), family=socket.AF_INET)
     async with aiohttp.ClientSession(connector=connector, trust_env=False, cookie_jar=aiohttp.DummyCookieJar(),
                                      timeout=aiohttp.ClientTimeout(total=6), auto_decompress=False,
-                                     headers={'Accept-Encoding': 'identity'}) as client:
+                                     headers={'Accept-Encoding': 'identity', 'User-Agent': mai_image_sources.AGENT}) as client:
         async with client.get(url, allow_redirects=False) as res:
             if (res.status != 200 or (res.content_length or 0) > _MAX
                     or res.headers.get('Content-Encoding', 'identity') != 'identity'):
@@ -167,15 +174,27 @@ def _source(item):
     return ''
 
 
+async def free_picture(query):
+    connector = aiohttp.TCPConnector(resolver=_PublicResolver(), family=socket.AF_INET)
+    return await mai_image_sources.find(query, download, connector)
+
+
 async def web_picture(service, query):
-    """返回图片及来源，或同一次搜索的文字结果。不再次调用模型。"""
-    if not service or not _verified(service.valid_until):
-        return None, '我现在没法联网找图。'
+    """先查免费图库，未命中时最多使用一次原有搜索预算。"""
     try:
         query = mai_search.search_terms(query)
     except ValueError:
         report('mai_image_query_rejected')
         return None, '给我几个公开的搜图关键词就好。'
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(7):
+            if found := await free_picture(query):
+                return found
+    except TimeoutError:
+        report('mai_source_timeout')
+    if not service or not _verified(service.valid_until):
+        return None, f'「{query}」在免费图库里没找到合适的图。'
     try:
         items = await mai_search.image_results(service, query)
     except mai_search.NoBudget:
@@ -190,7 +209,7 @@ async def web_picture(service, query):
     source = ''
     tried = set()
     try:
-        async with asyncio.timeout(13):
+        async with asyncio.timeout(min(13, 24 - (time.monotonic() - started))):
             for item in items:
                 page = _source(item)
                 source = source or page

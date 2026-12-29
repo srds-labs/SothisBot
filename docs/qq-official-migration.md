@@ -22,7 +22,9 @@
 - `sothis.reply` 1.0.7 保留原生 `wait`、分析和回复参数。唯一明确的直接提问可以省略 `msg_id`，插件按这次规划实际看到的消息补全。普通接话或多个可能目标需填写原消息编号。只压缩近期以外已完成的旧回复分析，保留原始目标和工具结果。
 - 麦麦通过 `attach_emoji` 选择情绪，插件按会话和原消息绑定到正文，Sothis 在本机绘制固定猫猫表情并随文字一起发送。也可用 `@Sothis 发个疑惑的表情包`。插件升级需同步 `plugin.py` 和 `_manifest.json`。不启用群图自动收集、识图或 AI 绘图。
 - 引用图片发「再发一遍」时只读取同群引用中的首张有效 QQ 附件，缺地址时按同群、授权代次和被引用消息索引找回。临时地址只在内存中使用，一小时内有效，最多保留 2048 个索引。未收到原图且引用缺附件、链接失效或文件过大时无法重发。
-- `@Sothis 搜图 富士山` 在官方 QQ 入口直接使用 [OpenAI 图片搜索结果](https://developers.openai.com/api/docs/guides/tools-web-search#image-search-results)，共用现有搜索预算，不进入麦麦聊天轮次。每次只取一张可用图片。缺少来源页时标注图片地址或站点，没有图片时使用同次搜索的引用或简短说明，不再次搜索。只处理结构化结果及引用中的公网 HTTPS 图片地址，禁用重定向，不抓取聊天里的 URL。下载图像限 5 MB、1600 万像素、最长边 8192 像素，接受 JPEG、PNG、WebP 和 GIF。发送前再次核对原群授权和回复窗口。
+- 官方 QQ 搜图只向外部服务发送过滤后的关键词或分类，不传聊天上下文。先在 7 秒内按需求查免费来源。角色及作品用 [Bangumi](https://bangumi.github.io/api/) 匹配中文名或别名，同名优先收藏数高的非成人条目。壁纸优先用 [Wallhaven](https://wallhaven.cc/help/api) 的 SFW 结果，百科配图用 [Wikipedia](https://www.mediawiki.org/wiki/Extension:PageImages)。例如 `@Sothis 搜图 芙莉莲`、`@Sothis 来张初音未来壁纸`。
+- `@Sothis 发个熊猫头表情包` 从 [Meme API](https://github.com/shumengya/meme-api) 同系列随机选图，本机只缓存目录一小时。`@Sothis 来个二次元摸头动图` 按动作查 [nekos.best](https://docs.nekos.best/)。普通本地情绪和引用重发不走搜图。
+- 免费来源未命中时才尝试一次 [OpenAI 图片搜索](https://developers.openai.com/api/docs/guides/tools-web-search#image-search-results)，共用现有搜索预算，不进入麦麦聊天轮次。每次只取一张可用图片，附来源。只处理结构化结果及引用中的公网 HTTPS 图片地址，禁用重定向，不抓取聊天里的 URL。下载图像限 5 MB、1600 万像素、最长边 8192 像素，接受 JPEG、PNG、WebP 和 GIF。发送前再次核对原群授权和回复窗口。`mai_source_<来源>_accepted` 只表示图片通过本地校验。
 - 搜图日志中的 `mai_image_empty` 表示没有图片或引用，`mai_image_invalid_address` 表示地址不符合要求，`mai_image_no_download_url` 表示没有可用下载地址，`mai_image_download_failed` 与 `mai_image_download_timeout` 分别指下载或校验失败、下载超时。下载成功和 QQ 回执分开记录。
 - 插件在内存里按群保留最近 30 分钟内麦麦交给桥接器的至多 8 条回复，重启即清空。按当前提问与表达适用场景的文字重合程度最多推荐一条，排除近期推荐和用过的相似说法。重复片段仅用于提醒回复器换个说法，不拦截或改写生成结果。
 - 同群两分钟内完整复读上述回复的普通纯文字消息（至少 8 个字符）以引用通知进入麦麦，保留消息编号、发言人和显示原文。高频词和黑话学习跳过通知，表达学习不读引用正文。短回应、@、回复机器人和带新增内容的消息照常处理。不清理已有词频或历史表达。
