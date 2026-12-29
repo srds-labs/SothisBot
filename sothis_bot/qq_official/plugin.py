@@ -257,14 +257,13 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                     image = await asyncio.to_thread(draw_sticker, picture.value)
                 else:
                     async with asyncio.timeout(25):
-                        found = await mai_images.web_picture(mai.service, picture.value)
-                    if found:
-                        image, source = found
-                        caption = _chat_output('来源 ' + source)
+                        image, caption = await mai_images.web_picture(mai.service, picture.value)
             except Exception as exc:
                 report('mai_image_failed', exc)
-            if image:
-                await send_mai(bot, event, request, caption, epoch, image=image)
+                if picture.kind == 'web':
+                    caption = '这次没拿到搜图结果。'
+            if image or caption:
+                await send_mai(bot, event, request, _chat_output(caption), epoch, image=image)
             return True
         if not direct:
             await mai.observe(request, robot=robot, dialog=dialog, on_reply=None if robot else reply)

@@ -154,30 +154,67 @@ async def download(value, *, qq=False):
     return await asyncio.to_thread(checked, bytes(data))
 
 
+def _source(item):
+    for key in ('source_website_url', 'image_url'):
+        try:
+            url = _url(item.get(key))
+        except (TypeError, ValueError):
+            continue
+        # 图片 CDN 的签名参数不能发到群里。没有来源页时标注图片直链或站点。
+        if (key == 'image_url' and url.query_string) or len(str(url)) > 500:
+            return str(url.origin())
+        return str(url)
+    return ''
+
+
 async def web_picture(service, query):
+    """返回图片及来源，或同一次搜索的文字结果。不再次调用模型。"""
     if not service or not _verified(service.valid_until):
-        return None
+        return None, '我现在没法联网找图。'
+    try:
+        query = mai_search.search_terms(query)
+    except ValueError:
+        report('mai_image_query_rejected')
+        return None, '给我几个公开的搜图关键词就好。'
     try:
         items = await mai_search.image_results(service, query)
     except mai_search.NoBudget:
         report('mai_image_budget_unavailable')
-        return None
+        return None, '这期的搜图额度不够了。'
     except mai_search.RequestRejected as exc:
         report(f'mai_image_rejected_{exc.status}')
-        return None
-    for item in items:
-        try:
-            source = str(_url(item.get('source_website_url')))
-            if len(source) > 500:
-                continue
-        except (TypeError, ValueError):
-            continue
-        for key in ('image_url', 'thumbnail_url'):
-            if not item.get(key):
-                continue
-            try:
-                return await download(item[key]), source
-            except (aiohttp.ClientError, OSError, ValueError, Image.DecompressionBombError):
-                continue
-    report('mai_image_unavailable')
-    return None
+        return None, '这次图片搜索没能提交。'
+    if not items:
+        report('mai_image_empty')
+        return None, f'「{query}」没搜到合适的图，想找哪种？'
+    source = ''
+    tried = set()
+    try:
+        async with asyncio.timeout(13):
+            for item in items:
+                page = _source(item)
+                source = source or page
+                for key in ('image_url', 'thumbnail_url'):
+                    value = item.get(key)
+                    if not isinstance(value, str) or not value or value in tried:
+                        continue
+                    try:
+                        url = _url(value)
+                    except (TypeError, ValueError):
+                        report('mai_image_invalid_address')
+                        continue
+                    tried.add(value)
+                    try:
+                        image = await download(value)
+                    except (aiohttp.ClientError, OSError, ValueError, Image.DecompressionBombError):
+                        report('mai_image_download_failed')
+                        continue
+                    report('mai_image_downloaded' if key == 'image_url' else 'mai_image_thumbnail')
+                    return image, '来源 ' + (page or str(url.origin()))
+    except TimeoutError:
+        report('mai_image_download_timeout')
+    if not tried:
+        report('mai_image_no_download_url')
+    if source:
+        return None, '没拿到能直接发的图，可以看看这个来源 ' + source
+    return None, f'「{query}」搜到的图都没能下载下来。'

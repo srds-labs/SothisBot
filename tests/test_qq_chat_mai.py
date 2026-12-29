@@ -960,3 +960,75 @@ def test_picture_sources_and_image_bytes_are_checked():
     assert not quoted_author(quote).image
     for mood in ('开心', '害羞', '生气', '吃瓜', '疑惑', '困了', '震惊', '无语', '委屈', '赞同', '探头'):
         assert pictures.checked(sticker(mood)).startswith(b'\x89PNG')
+
+
+
+def test_addressed_search_without_usable_image_does_not_swallow_mention(tmp_path, monkeypatch):
+    from sothis_bot.qq_official import mai_images as pictures
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        search = AsyncMock(return_value=[])
+        monkeypatch.setattr(pictures.mai_search, 'image_results', search)
+        incoming = qq_message('搜图 富士山', id='empty-results')
+        await sdk_handle(handle, client, incoming)
+        await sdk_handle(handle, client, incoming)
+        search.assert_awaited_once_with(mai.service, '富士山')
+        client.send_to_group.assert_awaited_once()
+        msg = client.send_to_group.await_args.kwargs
+        assert msg['msg_id'] == 'empty-results'
+        assert '富士山' in msg['message'].extract_plain_text()
+        assert '稍后再试' not in msg['message'].extract_plain_text()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('scenario', ['no_source', 'blocked', 'no_download', 'budget', 'timeout', 'paused'])
+def test_image_search_recovers_or_explains_without_second_call(tmp_path, monkeypatch, scenario):
+    from sothis_bot.qq_official import mai_images as pictures
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        item = dict(image_url='https://cdn.example.org/image.jpg?private=synthetic',
+                    source_website_url='https://example.org/source')
+        if scenario == 'no_source':
+            del item['source_website_url']
+        if scenario == 'blocked':
+            item['image_url'] = 'https://127.0.0.1/a'
+        search = AsyncMock(return_value=[item])
+        if scenario == 'budget':
+            search.side_effect = pictures.mai_search.NoBudget
+        if scenario == 'timeout':
+            search.side_effect = TimeoutError
+        async def download(value):
+            if scenario == 'no_download':
+                raise OSError
+            if scenario == 'paused':
+                group, = mai.scope.listing()['groups']
+                mai.scope.change('pause', group['id'], group['revision'])
+            return b'synthetic'
+        fetch = AsyncMock(side_effect=download)
+        monkeypatch.setattr(pictures.mai_search, 'image_results', search)
+        monkeypatch.setattr(pictures, 'download', fetch)
+        await sdk_handle(handle, client, qq_message('搜图 富士山', id='picture'))
+        search.assert_awaited_once()
+        mai.transport.submit.assert_not_awaited()
+        if scenario == 'paused':
+            client.send_to_group.assert_not_awaited()
+            return
+        client.send_to_group.assert_awaited_once()
+        sent = client.send_to_group.await_args.kwargs['message']
+        text = sent.extract_plain_text()
+        assert text and 'synthetic' not in text and '稍后再试' not in text
+        if scenario == 'no_source':
+            assert sent['file_image'] and text == '来源 https://cdn.example.org'
+        if scenario in ('blocked', 'no_download'):
+            assert 'https://example.org/source' in text
+        if scenario in ('blocked', 'budget', 'timeout'):
+            fetch.assert_not_awaited()
+    asyncio.run(run())

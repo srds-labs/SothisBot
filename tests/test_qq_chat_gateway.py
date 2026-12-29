@@ -477,8 +477,26 @@ def test_image_search_uses_only_structured_results_and_existing_grant(tmp_path, 
             body = json.loads(sent[0].content)
             assert body['input'] == '富士山' and body['include'] == ['web_search_call.results']
             assert body['tools'][0]['type'] == 'web_search' and 'image' in body['tools'][0]['search_content_types']
+            assert body['tools'][0]['search_content_types'] == ['image']
             assert body['max_tool_calls'] == 1 and calls(budget)[0][-1] == 10_244_875
             with pytest.raises(mai.mai_search.NoBudget):
                 await mai.mai_search.image_results(service, '富士山')
             assert len(sent) == 1
     asyncio.run(run())
+
+
+def test_image_results_use_only_citations_when_search_returns_no_images(monkeypatch):
+    from unittest.mock import AsyncMock
+    response = search_data()
+    response['output'][0]['results'] = [dict(type='text_result')]
+    part = response['output'][1]['content'][0]
+    part['annotations'][2]['url'] = 'https://example.org/photo.jpg'
+    part['text'] += ' https://example.org/uncited.jpg'
+    request = AsyncMock(return_value=response)
+    monkeypatch.setattr(mai.mai_search, '_request', request)
+    results = asyncio.run(mai.mai_search.image_results(None, '公开图片'))
+    assert results == [dict(source_website_url='https://example.org/photo.jpg',
+                            image_url='https://example.org/photo.jpg'),
+                       dict(source_website_url='https://example.org/b'),
+                       dict(source_website_url='https://example.org/a')]
+    request.assert_awaited_once()
