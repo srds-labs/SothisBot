@@ -677,3 +677,33 @@ def test_credentials_and_url_cannot_be_repurposed():
         with pytest.raises(ValueError) as exc:
             mai.MaiTransport(bot_id, token)
         assert 'invalid' not in str(exc.value) and TOKEN not in str(exc.value)
+
+
+
+def test_sticker_intent_is_bound_to_one_message_in_one_group(reply_plugin, monkeypatch):
+    async def run():
+        await reply_plugin.record_mention(_incoming(GROUP, EVENT, time.time()-1, False))
+        await reply_plugin.identify(GROUP, EVENT, reply_tool_args={'attach_emoji': {'emotion': '吃瓜'}})
+
+        async def tag(session, target):
+            output = await reply_plugin.tag_reply(_sent('sent', '然后呢', session=session) | {'reply_to': target})
+            return output['modified_kwargs']['message']['message_info']['additional_config']
+
+        assert 'sothis_sticker' not in await tag(OTHER, EVENT)
+        assert 'sothis_sticker' not in await tag(GROUP, SECOND)
+        extra = await tag(GROUP, EVENT)
+        assert extra['sothis_sticker'] == '吃瓜'
+        assert 'sothis_sticker' not in await tag(GROUP, EVENT)
+        async with connected(monkeypatch) as (wire, ws, incoming, _):
+            sent = asyncio.Queue()
+
+            async def receive(text, *, sticker):
+                await sent.put((text, sticker))
+
+            await wire.submit(GROUP, USER, EVENT, '有人吗', mention=False, on_reply=receive)
+            await incoming.get()
+            frame = reply(GROUP, EVENT, '然后呢')
+            frame['message_info']['additional_config'] = extra
+            await ws.send_json(frame)
+            assert await asyncio.wait_for(sent.get(), 2) == ('然后呢', '吃瓜')
+    asyncio.run(run())

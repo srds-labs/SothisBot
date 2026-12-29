@@ -862,3 +862,101 @@ def test_mai_setup_has_no_legacy_pair_prompt_or_visible_key(monkeypatch, capsys)
         hidden.assert_called_once()
     assert json.loads(calls[0]['input'])['pair_digest'] == '0' * 64
     assert key not in capsys.readouterr().out
+
+
+
+def test_mai_sticker_and_image_search_are_scoped_group_media(tmp_path, monkeypatch):
+    from sothis_bot.qq_official import mai_images as pictures
+    from sothis_bot.qq_official.mai_stickers import sticker
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        search = AsyncMock(return_value=[dict(image_url='https://example.org/p.jpg',
+                                              source_website_url='https://example.org/source')])
+        fetch = AsyncMock(return_value=sticker('探头'))
+        monkeypatch.setattr(pictures.mai_search, 'image_results', search)
+        monkeypatch.setattr(pictures, 'download', fetch)
+        await handle(client, event('group_at', group='other', id='other', text='搜图 富士山'))
+        await handle(client, event('group', id='ambient', text='搜图 富士山'))
+        search.assert_not_awaited()
+        await handle(client, event('group_at', id='stick', text='发个开心的表情包'))
+        await handle(client, event('group_at', id='find', text='帮我找一张富士山的图片'))
+        await handle(client, event('group_at', id='find', text='搜图 富士山'))
+        search.assert_awaited_once_with(mai.service, '富士山')
+        fetch.assert_awaited_once_with('https://example.org/p.jpg')
+        cb = mai.transport.submit.await_args.kwargs['on_reply']
+        await cb('哈哈', sticker='笑')
+        sent = [c.kwargs for c in client.send_to_group.await_args_list]
+        assert [r['msg_id'] for r in sent] == ['stick', 'find', 'ambient']
+        for r in sent:
+            data = r['message']['file_image'][0].data['content']
+            assert pictures.checked(data) == data
+        assert sent[0]['message']['file_image'][0].data['content'] == sticker('开心')
+        assert sent[1]['message'].extract_plain_text() == '来源 https://example.org/source'
+        assert sent[2]['message'].extract_plain_text() == '哈哈'
+    asyncio.run(run())
+
+
+def test_mai_resends_only_exact_group_quote_and_never_sends_image_to_model(tmp_path, monkeypatch):
+    from sothis_bot.qq_official import mai_images as pictures
+    from sothis_bot.qq_official.mai_stickers import sticker
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        for room in ['g', 'other']:
+            await enroll(mai, handle, client, room)
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        url = 'https://gchat.qpic.cn/gchatpic_new/demo'
+        fetch = AsyncMock(return_value=sticker('开心'))
+        monkeypatch.setattr(pictures, 'download', fetch)
+        img = dict(content_type='image/png', url=url)
+        await sdk_handle(handle, client, shared_event('group', message_type=1, content='', id='source',
+                         message_scene=dict(source='default', ext=['msg_idx=ref']), attachments=[img], ark_data=None))
+        await sdk_handle(handle, client, quoted_message('再发一遍', index='ref', id='ask'))
+        fetch.assert_awaited_once_with(url, qq=True)
+        mai.transport.submit.assert_not_awaited()
+        other = quoted_message('再发一遍', index='ref', id='ask2')
+        other.group_openid = 'other'
+        await sdk_handle(handle, client, other)
+        fetch.assert_awaited_once()
+        embed = dict(content='', msg_idx='other-image', message_type=1, attachments=[img])
+        await sdk_handle(handle, client, shared_event('group', message_type=103, content='把这张图再发一下',
+                         message_scene=dict(source='default', ext=['ref_msg_idx=other-image']),
+                         msg_elements=[embed], id='ask3', ark_data=None))
+        assert fetch.await_count == 2
+        sent = [c.kwargs for c in client.send_to_group.await_args_list]
+        assert [r['msg_id'] for r in sent] == ['ask', 'ask3']
+        assert all(r['message']['file_image'] and r['group_openid'] == 'g' for r in sent)
+        assert url not in repr(mai.transport.submit.await_args_list)
+    asyncio.run(run())
+
+
+def test_picture_sources_and_image_bytes_are_checked():
+    from sothis_bot.qq_official import mai_images as pictures
+    from sothis_bot.qq_official.mai_replies import quoted_author
+    from sothis_bot.qq_official.mai_stickers import sticker
+
+    assert pictures.intent('搜图 富士山', False).value == '富士山'
+    assert pictures.intent('发一张猫猫的照片', False).value == '猫猫'
+    assert pictures.intent('发个表情包', False).kind == 'sticker'
+    assert pictures.intent('这张图真好看', False) is None
+    assert pictures.intent('再发一遍', False) is None
+    assert pictures.intent('再发一遍', True).kind == 'repeat'
+    for value in ('http://example.org/a', 'https://127.0.0.1/a', 'https://[::1]/',
+                  'https://example.org:8080/', 'file:///tmp/foo', 'https://foo@host.com/'):
+        with pytest.raises(ValueError):
+            pictures._url(value)
+    with pytest.raises(ValueError):
+        pictures._url('https://example.org/a', qq=True)
+    with pytest.raises(OSError):
+        pictures.checked(b'<html></html>')
+    img = dict(content_type='image/png', url='https://gchat.qpic.cn/x')
+    quote = dict(message_type=103, message_scene=dict(ext=['ref_msg_idx=ref']), group_openid='g',
+                 msg_elements=[dict(group_openid='other', msg_idx='ref', attachments=[img])])
+    assert not quoted_author(quote).image
+    for mood in ('开心', '害羞', '生气', '吃瓜', '疑惑', '困了', '震惊', '无语', '委屈', '赞同', '探头'):
+        assert pictures.checked(sticker(mood)).startswith(b'\x89PNG')

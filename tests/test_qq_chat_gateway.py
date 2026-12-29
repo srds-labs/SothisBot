@@ -452,3 +452,33 @@ def test_no_retry_or_sensitive_error_disclosure(tmp_path, monkeypatch, caplog, r
             assert record[:2] == (mai.SOL, 'large') and record[2] > 128
             assert record[3:] == ((100, 40, 15, 571_500) if settled else (None,) * 4)
     asyncio.run(check())
+
+
+
+def test_image_search_uses_only_structured_results_and_existing_grant(tmp_path, monkeypatch):
+    async def run():
+        response = search_data()
+        result = dict(type='image_result', image_url='https://example.org/sample.png',
+                      source_website_url='https://example.org/source')
+        response['output'][0]['results'] = [dict(type='text_result'), result]
+        async with gateway(tmp_path, monkeypatch, result=response) as (_, instance, sent):
+            service = instance.service
+            with pytest.raises(mai.mai_search.NoBudget):
+                await mai.mai_search.image_results(service, '富士山')
+            assert not sent
+            budget = service.budget
+            budget.clock = lambda: 1000
+            budget.grant_path = tmp_path / 'synthetic.json'
+            budget.grant_path.write_text(json.dumps(dict(
+                project_sha256=hashlib.sha256(b'proj_synthetic').hexdigest(), start_utc='1970-01-01',
+                expires_at='1970-01-04T00:00:00Z', limit_cents=12)))
+            budget.grant_path.chmod(0o600)
+            assert await mai.mai_search.image_results(service, '富士山') == [result]
+            body = json.loads(sent[0].content)
+            assert body['input'] == '富士山' and body['include'] == ['web_search_call.results']
+            assert body['tools'][0]['type'] == 'web_search' and 'image' in body['tools'][0]['search_content_types']
+            assert body['max_tool_calls'] == 1 and calls(budget)[0][-1] == 10_244_875
+            with pytest.raises(mai.mai_search.NoBudget):
+                await mai.mai_search.image_results(service, '富士山')
+            assert len(sent) == 1
+    asyncio.run(run())

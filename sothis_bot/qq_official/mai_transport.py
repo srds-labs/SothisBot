@@ -110,9 +110,12 @@ class MaiTransport:
                     pass
                 await asyncio.sleep(_RECONNECT)
 
-    async def _deliver(self, callback, text):
+    async def _deliver(self, callback, text, sticker):
         try:
-            await callback(text)
+            if isinstance(sticker, str) and 0 < len(sticker) <= 80:
+                await callback(text, sticker=sticker)
+            else:
+                await callback(text)
         except Exception as exc:
             report('mai_auto_reply_failed', exc)
 
@@ -153,7 +156,8 @@ class MaiTransport:
                 # 只在麦麦明确选中时消耗一次机会，慢速 QQ 请求不阻塞收包。
                 callback, timer = self._observed.pop(key)
                 timer.cancel()
-                task = asyncio.create_task(self._deliver(callback, text))
+                sticker = info['additional_config'].get('sothis_sticker')
+                task = asyncio.create_task(self._deliver(callback, text, sticker))
                 self._deliveries.add(task)
                 task.add_done_callback(self._deliveries.discard)
         except (ValueError, TypeError, KeyError, RecursionError):

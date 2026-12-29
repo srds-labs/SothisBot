@@ -77,6 +77,11 @@ def _reply_tools(tools, direct):
         if target.get('type') != 'string':
             return None
         required = list(schema.get('required', []))
+        if 'attach_emoji' in props:
+            props['attach_emoji'] = dict(props['attach_emoji'], description=(
+                '气氛合适时可主动配一张猫猫表情包，填 emotion 和 content。'
+                '可选开心、疑惑、震惊、无语、害羞、委屈、赞同、吃瓜、困了、生气。'
+                '别连续刷同一种，严肃话题和长解释不用。'))
         if direct and 'msg_id' not in required:
             props['msg_id'] = dict(target, description='回复本次 @ 可留空，回复其他消息需指定该条 msg_id。')
         else:
@@ -145,12 +150,14 @@ class SothisReply(MaiBotPlugin):
         self._mentions = {}
         self._planning = {}
         self._recent = OrderedDict()
+        self._stickers = OrderedDict()
 
     async def on_unload(self):
         self._latest.clear()
         self._mentions.clear()
         self._planning.clear()
         self._recent.clear()
+        self._stickers.clear()
 
     async def on_config_update(self, scope, config_data, version):
         pass
@@ -260,6 +267,18 @@ class SothisReply(MaiBotPlugin):
 
     @HookHandler('maisaka.replyer.before_request', name='sothis_identity')
     async def identify(self, session_id, reply_message_id, extra_prompt='', **kwargs):
+        # 正文生成前麦麦已解析 msg_id 短别名。只传情绪，不放行任意附件。
+        if session_id in self._latest and isinstance(reply_message_id, str) and reply_message_id:
+            key = session_id, reply_message_id
+            self._stickers.pop(key, None)
+            args = kwargs.get('reply_tool_args') or {}
+            emoji = args.get('attach_emoji') if isinstance(args, dict) else None
+            if isinstance(emoji, dict):
+                emoji = ' '.join(v for k in ('emotion', 'content') if isinstance(v := emoji.get(k), str))
+            if isinstance(emoji, str) and emoji.strip():
+                self._stickers[key] = time.time() + _REPLY_LIFETIME, emoji[:80]
+                while len(self._stickers) > 256:
+                    self._stickers.popitem(last=False)
         target = self._active(session_id).get(reply_message_id)
         if not target:
             return {'action': 'continue'}
@@ -289,6 +308,11 @@ class SothisReply(MaiBotPlugin):
         # MaiBot 转换到 maim_message 时不携带 is_command，在此清掉指令的 QQ 路由。
         event = None if message.get('is_command') else message.get('reply_to')
         extra['sothis_reply_to'] = event
+        extra.pop('sothis_sticker', None)
+        if isinstance(event, str):
+            sticker = self._stickers.pop((session, event), None)
+            if sticker and sticker[0] > time.time():
+                extra['sothis_sticker'] = sticker[1]
         target = self._active(session).pop(event, None) if isinstance(event, str) else None
         if target and self._planning.get(session) is target:
             self._planning.pop(session, None)

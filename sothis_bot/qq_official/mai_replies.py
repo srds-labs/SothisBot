@@ -18,6 +18,7 @@ class Quote:
     author: str = ''
     member: str = ''
     bot: bool | None = None
+    image: str = field(default='', repr=False)
 
 
 def quoted_author(data):
@@ -39,12 +40,16 @@ def quoted_author(data):
                             and matches[0]['group_openid'] != data.get('group_openid')):
         # 有冲突的引用不能再回退到本群缓存，尤其不能用于群管理。
         return Quote()
-    if len(matches) != 1 or not isinstance(matches[0].get('author'), dict):
+    if not matches:
         return Quote(index)
-    author = matches[0]['author']
+    from .mai_images import attachment
+    image = attachment(matches[0].get('attachments'))
+    author = matches[0].get('author')
+    if not isinstance(author, dict):
+        return Quote(index, image=image)
     bot = author.get('bot')
     return Quote(index, _id(author.get('id')), _id(author.get('member_openid')),
-                 bot if isinstance(bot, bool) else None)
+                 bot if isinstance(bot, bool) else None, image)
 
 
 @dataclass(frozen=True)

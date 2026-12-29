@@ -5,7 +5,7 @@ from weakref import WeakValueDictionary
 
 from .output_templates import present
 from nonebot import on_message, on_notice
-from nonebot.adapters.qq import Bot
+from nonebot.adapters.qq import Bot, Message, MessageSegment
 from nonebot.adapters.qq.event import C2CMessageCreateEvent, GroupAtMessageCreateEvent, GroupMessageCreateEvent, MessageEvent
 from nonebot.rule import Rule
 
@@ -107,7 +107,10 @@ def _mai_chat_break(question: str, text: str) -> int:
 
 def register(config, *, image_loader=None, price_backend=None, queries=None, chat=None, mai=None):
     from .mai_mute import MaiMute
+    from . import mai_images
+    from .mai_stickers import sticker as draw_sticker
     replies = ReplyIndex()
+    pictures = mai_images.GroupImages()
     mai_locks = WeakValueDictionary()
     mai_pending = {}
     pager = ReplyPager()
@@ -160,7 +163,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
     except ValueError:
         pass  # Isolated matcher tests have no initialized driver.
 
-    async def send_mai(bot, event, request, text, epoch):
+    async def send_mai(bot, event, request, text, epoch, *, image=None):
         # 一次只消费原消息的 QQ 回复次数，业务续页和麦麦长回复各自保留。
         now = pager.clock()
         for key in [k for k, (expiry, _, _) in mai_pending.items() if expiry <= now]:
@@ -171,7 +174,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         if not slots:
             report('mai_auto_reply_expired')
             return
-        chat_break = _mai_chat_break(request.text, text) if slots > 1 else 0
+        chat_break = _mai_chat_break(request.text, text) if slots > 1 and not image else 0
         for remaining in reversed(range(slots)):
             if (await mai.epoch(request) != epoch or not allowed(event)
                     or not pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME)):
@@ -193,7 +196,11 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 payload, text = text[:line], text[line + 1:]
             else:
                 payload, text = text[:size], text[size:].lstrip('\n')
-            receipt = await bot.send(event, payload + hint if more else payload)
+            outgoing = payload + hint if more else payload
+            if image:
+                outgoing = Message(outgoing) + MessageSegment.file_image(image)
+                image = None
+            receipt = await bot.send(event, outgoing)
             sent = receipt.get('id') if isinstance(receipt, dict) else getattr(receipt, 'id', None)
             if not sent:
                 report('mai_auto_reply_unconfirmed')
@@ -213,15 +220,52 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
 
         delivered = False
 
-        async def reply(text, *, epoch):
+        async def reply(text, *, epoch, sticker=''):
             nonlocal delivered
             if delivered or not text or not text.strip():
                 return
             delivered = True
             if direct or await claim():
-                await send_mai(bot, event, request, _chat_output(text), epoch)
+                image = None
+                if sticker:
+                    try:
+                        image = await asyncio.to_thread(draw_sticker, sticker)
+                    except Exception as exc:
+                        report('mai_sticker_failed', exc)
+                await send_mai(bot, event, request, _chat_output(text), epoch, image=image)
 
         robot = event.author.bot
+        quote = getattr(event, '_sothis_quote', None)
+        picture = mai_images.intent(request.text, bool(quote and quote.index)) if not robot else None
+        if picture and (direct or (picture.kind == 'repeat' and not event.mentions)):
+            epoch = await mai.epoch(request)
+            if not epoch:
+                return False
+            if picture.kind == 'repeat' and not pictures.quoted(event, epoch):
+                picture = None
+        else:
+            picture = None
+        if picture:
+            if not pager.capacity(event, 'group', lifetime=MAI_REPLY_LIFETIME) or not await claim():
+                return True
+            image, caption = None, ''
+            try:
+                if picture.kind == 'repeat':
+                    if url := pictures.quoted(event, epoch):
+                        image = await mai_images.download(url, qq=True)
+                elif picture.kind == 'sticker':
+                    image = await asyncio.to_thread(draw_sticker, picture.value)
+                else:
+                    async with asyncio.timeout(25):
+                        found = await mai_images.web_picture(mai.service, picture.value)
+                    if found:
+                        image, source = found
+                        caption = _chat_output('来源 ' + source)
+            except Exception as exc:
+                report('mai_image_failed', exc)
+            if image:
+                await send_mai(bot, event, request, caption, epoch, image=image)
+            return True
         if not direct:
             await mai.observe(request, robot=robot, dialog=dialog, on_reply=None if robot else reply)
             return True
@@ -268,6 +312,10 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             robot = getattr(event.author, 'bot', False)
             if mai is not None:
                 dialog = replies.dialog(bot, event)
+                if request.attachments and event.message_type in (None, 0, 1, 7):
+                    url = mai_images.attachment(request.attachments)
+                    if url and (epoch := await mai.epoch(request)):
+                        pictures.remember(event, epoch, url)
             addressed = _addressed(event) or (dialog is not None and dialog.reply_to_me)
             command, argument = parse_command(request.text)
             if moderation is not None and not robot and getattr(bot, 'interaction', None) is None:
