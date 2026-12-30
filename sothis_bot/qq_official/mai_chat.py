@@ -122,6 +122,25 @@ class MaiChat:
             report('mai_issue_failed', exc)
             return '暂时无法获取群码。'
 
+    async def _audience(self, request, dialog, mention, group):
+        """用同群称呼还原点名关系。只给麦麦看名字，不转发 QQ 标识或引用原文。"""
+        async def label(member, username):
+            if member in self._names:
+                return self._names[member]
+            if member:
+                user = _digest('member', replace(request.actor, opaque_id=member).key)
+                name = await self._members.resolve(user, '', username=username, member=member, group=group)
+                return name or '其他群友'
+            return self._members.qq_name(username) or '其他群友'
+
+        if request.mentioned_members:
+            names = dict(dialog.mention_names)
+            recipients = [await label(m.opaque_id, names.get(m.opaque_id, '')) for m in request.mentioned_members]
+            return ('同时点名' if mention else '只点名') + '、'.join(recipients)
+        if dialog.quoted_other:
+            return '引用回复' + await label(dialog.target, dialog.quoted_name)
+        return ''
+
     async def _send(self, request, *, epoch, mention, robot=False, dialog=Dialog(), on_reply=None):
         group = self._group(request)
         if group is None:
@@ -143,6 +162,12 @@ class MaiChat:
                     user, text, username=dialog.username, target=target,
                     lookup=dialog.lookup if not nickname else None, member=request.actor.opaque_id, group=group,
                 )
+            # 先用原话学习称呼，再加对话关系。背景消息不登记 QQ 回调，模型误选也发不出去。
+            if audience := await self._audience(request, dialog, mention, group):
+                if not mention:
+                    on_reply = None
+                    audience += '，仅作背景'
+                text = f'【{audience}】{text}'
         if (await self.epoch(request) != epoch or self._status() != 'ready'
                 or connection != self.transport.connection_epoch):
             return None

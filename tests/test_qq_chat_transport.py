@@ -566,6 +566,8 @@ def test_ordinary_and_multiple_mentions_require_exact_targets_without_crossing_i
             assert schema['required'] == ['chat_anlyze', 'msg_id']
             assert '60 分钟' in schema['properties']['msg_id']['description']
             assert schema['properties']['msg_id']['minLength'] == 1
+            description = changed['tool_definitions'][0]['function']['description']
+            assert '仅作背景' in description and 'wait' in description and '面向大家' in description
             assert tools == _reply_tools()
             assert await reply_plugin.bind_target(GROUP, _reply_call()) == skip
 

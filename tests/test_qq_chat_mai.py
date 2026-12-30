@@ -290,19 +290,63 @@ def test_mai_uses_new_body_of_human_replies_mentions_media_and_links(tmp_path):
         for incoming in messages:
             await sdk_handle(handle, client, incoming)
         calls = mai.transport.submit.await_args_list
-        assert [c.args[3] for c in calls] == ['这个我赞同', '你呢', '!真有意思', '看图', '#新品 [链接]', '来看看']
+        assert [c.args[3] for c in calls] == [
+            '【引用回复其他群友，仅作背景】这个我赞同', '【只点名p，仅作背景】你呢',
+            '【只点名p、q，仅作背景】!真有意思', '看图', '#新品 [链接]', '【同时点名p】来看看']
         assert [c.kwargs['mention'] for c in calls] == [False] * 5 + [True]
-        for call in calls[:-1]:
+        assert all(c.kwargs['on_reply'] is None for c in calls[:3])
+        for call in calls[3:-1]:
             await call.kwargs['on_reply']('有道理')
         sent = [c.kwargs['msg_id'] for c in client.send_to_group.await_args_list]
-        assert sent == ['direct', 'quote', 'mention', 'two', 'image', 'url']
+        assert sent == ['direct', 'image', 'url']
         for bad in [qq_message('<@QQMENTION> 你好吗', target='other', id='other'),
                     qq_message('<@all> 大家好', id='all'),
                     qq_message('<emoji:112>', id='empty', attachments=[image]),
                     qq_message('群码', id='unsafe', attachments=[image])]:
             await sdk_handle(handle, client, bad)
-        assert client.send_to_group.await_count == len(messages)
+        assert client.send_to_group.await_count == len(sent)
         assert mai.transport.submit.await_count == len(messages)
+    asyncio.run(run())
+
+
+def test_addressed_to_a_friend_never_grants_qq_reply_even_if_planner_selects_it(tmp_path, monkeypatch):
+    from test_qq_chat_transport import connected, reply
+
+    async def run():
+        mai, handle, client = make(tmp_path)
+        await enroll(mai, handle, client, 'g')
+        client.send_to_group.reset_mock()
+        client.send_to_group.return_value = {'id': 'sent'}
+        person = dict(scope='single', id='FRIEND', member_openid='MEMBER_FRIEND',
+                      username='小明', bot=False, is_you=False)
+        async with connected(monkeypatch) as (wire, ws, incoming, _):
+            mai.transport = wire
+            for msg in (
+                shared_event(content='<@FRIEND> 你来吗', id='at', message_type=0, ark_data=None, mentions=[person]),
+                shared_event(content='你来吗', id='metadata', message_type=0, ark_data=None, mentions=[person]),
+                shared_event(content='<@FRIEND> 你来吗', id='segment', message_type=0, ark_data=None),
+                quoted_message('你来吗', id='quote', source=person),
+                quoted_message('<@FRIEND> 你来吗', id='override', source=dict(id='BOTID', bot=True), mentions=[person]),
+                shared_event(content='<@FRIEND> 继续', id='continue', message_type=0, ark_data=None, mentions=[person]),
+            ):
+                await sdk_handle(handle, client, msg)
+                frame = await asyncio.wait_for(incoming.get(), 1)
+                info = frame['message_info']
+                assert not info['additional_config']['at_bot']
+                assert 'FRIEND' not in str(frame) and '群码' not in str(frame)
+                text = frame['message_segment']['data'][0]['data']
+                assert '仅作背景' in text and ('其他群友' if msg.id == 'segment' else '小明') in text
+                key = info['group_info']['group_id'], info['message_id']
+                assert key not in wire._observed and key not in wire._pending
+                await ws.send_json(reply(*key, '抢答'))
+            await handle(client, event('group', id='open', text='大家要不要一起来'))
+            info = (await asyncio.wait_for(incoming.get(), 1))['message_info']
+            await ws.send_json(reply(info['group_info']['group_id'], info['message_id'], '我也去'))
+            async with asyncio.timeout(1):
+                while not client.send_to_group.await_count:
+                    await asyncio.sleep(.01)
+            client.send_to_group.assert_awaited_once()
+            assert client.send_to_group.await_args.kwargs['msg_id'] == 'open'
     asyncio.run(run())
 
 
@@ -416,6 +460,10 @@ def test_group_mentions_teach_only_the_addressee_and_use_qq_name_as_fallback(tmp
             await sdk_handle(handle, client, incoming)
         await handle(client, event('group', user='friend', text='等会儿', id='friend'))
         assert [c.kwargs['display_name'] for c in mai.transport.submit.await_args_list] == ['小王', '小王', '小明']
+        await sdk_handle(handle, client, quoted_message('来吗', id='remember',
+                                                       source=dict(member_openid='friend', bot=False)))
+        assert mai.transport.submit.await_args.args[3] == '【引用回复小明，仅作背景】来吗'
+        assert mai.transport.submit.await_args.kwargs['on_reply'] is None
         client.send_to_group.assert_not_awaited()
     asyncio.run(run())
 

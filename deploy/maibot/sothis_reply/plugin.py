@@ -90,7 +90,11 @@ def _reply_tools(tools, direct):
                 required.append('msg_id')
         updated = list(tools)
         parameters = dict(schema, properties=props, required=required)
-        updated[index] = dict(tool, function=dict(func, parameters=parameters))
+        description = (func.get('description') or '') + (
+            '\n群聊先看这话是对谁说的。标有「仅作背景」的消息不要回，也别借别的消息代答。'
+            '直接问你就接话。别人互相问答、接着聊或事情已说完时，选 wait。'
+            '面向大家的话题，有具体想法或自然接得上的梗再参与。只想附和、复述或硬找个问题就等一等。')
+        updated[index] = dict(tool, function=dict(func, parameters=parameters, description=description))
         return updated
     return None
 

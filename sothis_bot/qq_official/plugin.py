@@ -237,7 +237,7 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
         robot = event.author.bot
         quote = getattr(event, '_sothis_quote', None)
         picture = mai_images.intent(request.text, bool(quote and quote.index)) if not robot else None
-        if picture and (direct or (picture.kind == 'repeat' and not event.mentions)):
+        if picture and (direct or (picture.kind == 'repeat' and not event.mentions and not request.mentioned_members)):
             epoch = await mai.epoch(request)
             if not epoch:
                 return False
@@ -316,7 +316,9 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                     url = mai_images.attachment(request.attachments)
                     if url and (epoch := await mai.epoch(request)):
                         pictures.remember(event, epoch, url)
-            addressed = _addressed(event) or (dialog is not None and dialog.reply_to_me)
+            # 引用麦麦再单独 @ 别人时，以这次明确点名的对象为准。
+            addressed = _addressed(event) or (dialog is not None and dialog.reply_to_me
+                                               and not request.mentioned_members)
             command, argument = parse_command(request.text)
             if moderation is not None and not robot and getattr(bot, 'interaction', None) is None:
                 try:
@@ -337,7 +339,12 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
                 pricing = ((price_backend is not None and price_backend.active(key))
                            or (queries.price_reports is not None and queries.price_reports.active(request.session)))
                 business = is_group_request(request.text, price_active=pricing)
-            continuing = (command == '继续' and not argument and not results.has_pending(bot, event)
+            # 对别人说的“继续”也只是一句群聊，不能触发麦麦续答或取出业务续页。
+            resume = command == '继续' and not argument
+            if (resume and dialog and not addressed and (request.mentioned_members or dialog.quoted_other)
+                    and await mai.epoch(request)):
+                resume = business = False
+            continuing = (resume and not results.has_pending(bot, event)
                           and not ((pending := pager.pending.get(key)) and pending.expires > pager.clock()))
             direct = addressed or continuing
             if (mai is not None and (not business or continuing) and not (robot and direct)

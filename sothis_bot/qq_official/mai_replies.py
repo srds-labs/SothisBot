@@ -19,6 +19,7 @@ class Quote:
     member: str = ''
     bot: bool | None = None
     image: str = field(default='', repr=False)
+    username: str = field(default='', repr=False)
 
 
 def quoted_author(data):
@@ -49,7 +50,7 @@ def quoted_author(data):
         return Quote(index, image=image)
     bot = author.get('bot')
     return Quote(index, _id(author.get('id')), _id(author.get('member_openid')),
-                 bot if isinstance(bot, bool) else None, image)
+                 bot if isinstance(bot, bool) else None, image, _id(author.get('username')))
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,9 @@ class Dialog:
     username: str = field(default='', repr=False)
     target: str = field(default='', repr=False)
     lookup: Callable[[], Awaitable] | None = field(default=None, repr=False, compare=False)
+    quoted_other: bool = False
+    quoted_name: str = field(default='', repr=False)
+    mention_names: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 class ReplyIndex:
@@ -83,7 +87,8 @@ class ReplyIndex:
         quote = getattr(event, '_sothis_quote', None) or Quote()
         if event.reply and quote.bot is None and event.reply.author:
             author = event.reply.author
-            quote = Quote(quote.index, _id(author.id), _id(author.member_openid), author.bot)
+            quote = Quote(quote.index, _id(author.id), _id(author.member_openid), author.bot,
+                          username=_id(getattr(author, 'username', None)))
         me = {_id(bot.self_id), _id(getattr(getattr(bot, 'self_info', None), 'id', None))} - {''}
         direct = quote.bot is True and bool(me.intersection((quote.author, quote.member)))
         if quote.bot is None or (quote.bot and not quote.author and not quote.member):
@@ -102,4 +107,8 @@ class ReplyIndex:
         lookup = None
         if get_member and not event.author.bot:
             lookup = partial(get_member, group_openid=event.group_openid, member_openid=event.get_user_id())
-        return Dialog(direct, event.author.username or '', '' if direct else target, lookup)
+        others = tuple((m.member_openid, m.username or '') for m in mentions
+                       if m.scope == 'single' and not m.bot and not m.is_you)
+        quoted_other = not direct and bool(quote.bot is not None or quote.member or quote.author)
+        return Dialog(direct, event.author.username or '', '' if direct else target, lookup,
+                      quoted_other, quote.username, others)
