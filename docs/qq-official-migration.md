@@ -1,5 +1,15 @@
 # QQ 官方入口迁移清单
 
+## 本人私聊的 Codex 接入
+
+私聊发 `Codex` 后用 `帮助` 看命令。未单独配置时入口关闭。仅允许当前应用已验证的指定 C2C 管理员。绑定文件 `~/.config/sothis-qq/codex-owner` 为该账号的 `_digest('codex-owner', openid)`，仅文件所有者可读写。更换管理员不会自动移交。私聊正文只用于处理当次请求，开发会话由本机 Codex 按正常历史策略保存。
+
+Windows 当前用户的计划任务 `SothisCodex` 在登录后以普通权限运行 `pythonw.exe -I` 和 `%LOCALAPPDATA%\SothisCodex\qq_codex.py`。脚本从仓库 `scripts/qq_codex.py` 安装，同目录 `settings.json` 的 `codex`、`ssh` 使用可执行文件绝对路径，`projects` 是项目名到本地绝对路径的映射。新增项目需更新这个映射。只添加信任的目录。在任务空闲时重启计划任务以加载变动。
+
+电脑主动用已有 SSH 主机 `server` 和远端 `nc -U` 连接 `~/.local/share/sothis-qq/codex.sock`。目录权限 0700。机器人主机及该系统用户属于信任边界，能向本机提交工作区内的开发请求。不要把转发端口或本机 App Server 暴露到公网。只有收到双向握手才记录 `codex_connected`。断线后会重连，不重放消息。切换版本前先看 `运行中`，断线或机器人重启后通过 `任务`、`进度 任务号` 核对结果。
+
+停用时先禁用并停止本机计划任务，再移走专用绑定文件并重启官方 QQ 服务。服务端可把 `~/sothis-qq/current` 原子切回上一个独立版本。停止本机程序会中断其中正在执行的任务。不要在两端复制 ChatGPT 登录凭据。
+
 ## 官方 QQ 测试群聊天
 
 群内真人直接 @Sothis 发纯文字，无需逐人登记。请先确认参与者已了解并同意群聊背景、长期记忆、模型调用及共享用途。官方 QQ 和旧 OneBot 本地模型开关互不影响。

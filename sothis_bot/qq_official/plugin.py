@@ -14,6 +14,7 @@ from .delivery import PENDING_SECONDS, ReplyPager, TEXT_CHARS
 from .mai_replies import REPLY_LIFETIME as MAI_REPLY_LIFETIME, ReplyIndex
 from .preview import handle_preview, report
 from .card_actions import CardActions
+from .codex_bridge import CodexBridge
 from .callbacks import CallbackController
 from .editor_preview import PreviewSession
 from nonebot.adapters.qq.event import InteractionCreateEvent
@@ -142,9 +143,13 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
     matcher = on_message(rule=Rule(allowed), priority=5, block=True)
 
     editor = PreviewSession(config, pager, catalog, image_loader=image_loader)
+    codex = CodexBridge(config)
     from nonebot import get_driver
     try:
         get_driver().on_startup(editor.reset)
+        if config.admins:
+            get_driver().on_startup(codex.start)
+            get_driver().on_shutdown(codex.close)
         if queries.notifications:
             driver = get_driver()
             driver.on_bot_connect(queries.notifications.connect)
@@ -376,6 +381,8 @@ def register(config, *, image_loader=None, price_backend=None, queries=None, cha
             inflight.discard(request.session)
 
     async def dispatch(bot, event, request):
+        if await codex.handle(bot, event, request):
+            return
         text = event.get_plaintext()
         command, argument = parse_command(text) if request.shared_video is None else ('', '')
         if mai is not None and command in _MAI_CONTROLS and not argument and isinstance(event, GroupMessageCreateEvent):

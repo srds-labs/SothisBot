@@ -14,6 +14,7 @@
       "tests/test_qq_card_actions.py",
       "tests/test_qq_card_aliases.py",
       "tests/test_qq_card_command_prefix.py",
+      "tests/test_qq_codex.py",
       "tests/test_qq_chat.py",
       "tests/test_qq_chat_budget.py",
       "tests/test_qq_chat_gateway.py",
